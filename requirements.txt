@@ -1,0 +1,12 @@
+# Core dependencies
+openai>=1.0.0
+python-dotenv>=1.0.0
+
+# Web scraping dependencies
+selenium>=4.15.0
+
+# File and data processing
+pathlib2>=2.3.7; python_version < "3.4"
+
+# Optional: For better logging and monitoring
+colorlog>=6.7.0 
