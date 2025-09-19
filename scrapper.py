@@ -1,1508 +1,1326 @@
 import time
 import re
 import os
-import traceback
 from datetime import datetime
+from typing import List, Dict, Optional, Any
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from collections import defaultdict
 
-# URLs to scrape - add more URLs here as needed
-URLS_TO_SCRAPE = [
-    'https://chuzefitness.com/gym-locations/ca/birdcage/',
-'https://chuzefitness.com/gym-locations/ca/florin-rd/',
-'https://chuzefitness.com/gym-locations/ca/stockton/',
-'https://chuzefitness.com/gym-locations/ca/stockdale-plaza/',
-'https://chuzefitness.com/gym-locations/ca/temple-city/',
-'https://chuzefitness.com/gym-locations/ca/la-verne/',
-'https://chuzefitness.com/gym-locations/ca/rancho-cucamonga/',
-'https://chuzefitness.com/gym-locations/ca/fontana/',
-'https://chuzefitness.com/gym-locations/ca/san-bernardino/',
-'https://chuzefitness.com/gym-locations/ca/cudahy/',
-'https://chuzefitness.com/gym-locations/ca/rialto/',
-'https://chuzefitness.com/gym-locations/ca/fullerton/',
-'https://chuzefitness.com/gym-locations/ca/anaheim/',
-'https://chuzefitness.com/gym-locations/ca/corona/',
-'https://chuzefitness.com/gym-locations/ca/cypress/',
-'https://chuzefitness.com/gym-locations/ca/garden-grove/',
-'https://chuzefitness.com/gym-locations/ca/escondido/',
-'https://chuzefitness.com/gym-locations/ca/encinitas/',
-'https://chuzefitness.com/gym-locations/ca/santee/',
-'https://chuzefitness.com/gym-locations/ca/san-diego-mission-valley/',
-'https://chuzefitness.com/gym-locations/ca/la-mesa/',
-'https://chuzefitness.com/gym-locations/ca/national-city/',
-'https://chuzefitness.com/gym-locations/ca/chula-vista/',
-'https://chuzefitness.com/gym-locations/co/loveland/',
-'https://chuzefitness.com/gym-locations/co/broomfield/',
-'https://chuzefitness.com/gym-locations/co/thornton/',
-'https://chuzefitness.com/gym-locations/co/westminster/',
-'https://chuzefitness.com/gym-locations/co/aurora/',
-'https://chuzefitness.com/gym-locations/co/south-monaco/',
-'https://chuzefitness.com/gym-locations/co/englewood/',
-'https://chuzefitness.com/gym-locations/co/littleton/',
-'https://chuzefitness.com/gym-locations/co/highlands-ranch/',
-'https://chuzefitness.com/gym-locations/az/tucson-mall/',
-'https://chuzefitness.com/gym-locations/az/grant-craycroft/',
-'https://chuzefitness.com/gym-locations/az/22nd-kolb/',
-'https://chuzefitness.com/gym-locations/az/ajo-16th/',
-'https://chuzefitness.com/gym-locations/nm/coors-paseo/',
-'https://chuzefitness.com/gym-locations/nm/albuquerque-winrock-town-center/',
-'https://chuzefitness.com/gym-locations/nm/coors-central/',
-'https://chuzefitness.com/gym-locations/tx/el-paso-transmountain/',
-'https://chuzefitness.com/gym-locations/tx/el-paso-resler/',
-'https://chuzefitness.com/gym-locations/tx/el-paso-mega-lee-trevino/',
-'https://chuzefitness.com/gym-locations/fl/monument/',
-'https://chuzefitness.com/gym-locations/fl/northside/',
-'https://chuzefitness.com/gym-locations/fl/jacksonville-beach/',
-'https://chuzefitness.com/gym-locations/fl/merrill-road/',
-'https://chuzefitness.com/gym-locations/fl/st-johns-bluff/',
-'https://chuzefitness.com/gym-locations/fl/point-meadows/',
-'https://chuzefitness.com/gym-locations/fl/baymeadows/',
-'https://chuzefitness.com/gym-locations/fl/san-jose/',
-'https://chuzefitness.com/gym-locations/fl/westside/',
-'https://chuzefitness.com/gym-locations/fl/mandarin/',
-'https://chuzefitness.com/gym-locations/fl/oakleaf/',
-'https://chuzefitness.com/gym-locations/fl/st-augustine/',
-'https://chuzefitness.com/gym-locations/fl/gainesville/',
-'https://chuzefitness.com/gym-locations/nm/juan-tabo/',
-'https://chuzefitness.com/gym-locations/ga/brunswick/'
-]
 
-def get_driver():
-    """Initialize Chrome driver with optimized options."""
-    options = Options()
-    options.add_argument("--headless=new")
-    options.add_argument("--disable-gpu")
-    options.add_argument("--window-size=1920,3000")
-    options.add_argument("--ignore-certificate-errors")
-    options.add_argument("--allow-insecure-localhost")
-    options.add_argument("--disable-blink-features=AutomationControlled")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    options.add_experimental_option('useAutomationExtension', False)
-
-    try:
-        driver = webdriver.Chrome(options=options)
-        return driver
-    except Exception as e:
-        raise Exception(f"Failed to initialize Chrome driver: {e}")
-
-def smart_click(driver, element):
-    """Scroll into view and click with fallback."""
-    for action in [lambda: (driver.execute_script("arguments[0].scrollIntoView({block:'center'});", element), time.sleep(0.5), element.click()), 
-                   lambda: driver.execute_script("arguments[0].click();", element)]:
-        try:
-            action()
-            time.sleep(1.5)
-            return
-        except Exception:
-            continue
-
-def safe_extract(driver, xpath, context=None, multiple=False, elements=False):
-    """Safely extract text/elements using XPath with unified approach."""
-    try:
-        source = context or driver
-        if multiple or elements:
-            elems = source.find_elements(By.XPATH, xpath)
-            if elements:
-                return elems
-            return [elem.text.strip() for elem in elems if elem.text.strip()]
-        else:
-            return source.find_element(By.XPATH, xpath).text.strip()
-    except Exception:
-        return [] if (multiple or elements) else None
-
-def trigger_holiday_hours_tooltip(driver, gym_info_section):
-    """Try to trigger holiday hours tooltip with multiple strategies."""
-    holiday_data = None
+class Fit19_scrapper:
+    """Utility functions and constants."""
     
-    # Strategy 1: Look for holiday hours trigger elements
-    trigger_selectors = [
-        ".//span[contains(text(),'View Holiday Hours')]",".//a[contains(text(),'View Holiday Hours')]",".//div[contains(text(),'Holiday')]", ".//button[contains(text(),'Holiday')]", ".//span[contains(@class,'holiday')]", ".//div[contains(@class,'holiday')]"]
-    
-    for selector in trigger_selectors:
-        try:
-            triggers = gym_info_section.find_elements(By.XPATH, selector)
-            for trigger in triggers:
-                if trigger.is_displayed():
-                    driver.execute_script("arguments[0].dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));", trigger)
-                    time.sleep(1)
-                    smart_click(driver, trigger)
-                    time.sleep(3)
-                    
-                    tooltip_selectors = [
-                        "//div[contains(@class,'holiday-tooltip')]","//div[contains(@class,'tooltip')]","//div[contains(@class,'hours-tooltip')]", "//div[@style and (contains(@style,'display: block') or contains(@style,'visibility: visible'))]"]
-                    
-                    for tooltip_sel in tooltip_selectors:
-                        try:
-                            tooltip_elements = driver.find_elements(By.XPATH, tooltip_sel)
-                            for tooltip in tooltip_elements:
-                                if tooltip.is_displayed():
-                                    tooltip_text = tooltip.get_attribute('textContent') or tooltip.text
-                                    if tooltip_text and len(tooltip_text.strip()) > 20:
-                                        holiday_data = tooltip_text.strip()
-                                        return holiday_data
-                        except Exception:
-                            continue
-        except Exception:
-            continue
-    
-    # Strategy 2: Look for holiday hours in page source
-    if not holiday_data:
-        try:
-            page_source = driver.page_source
-            
-            # Extract holiday-related content dynamically
-            holiday_matches = {}
-            holiday_names = ['Labor Day', 'Halloween', 'Thanksgiving', 'Christmas Eve', 'Christmas Day', 
-                           "New Year's Eve", "New Year's Day", 'Indigenous Peoples Day', 'Veterans Day']
-            
-            for holiday_name in holiday_names:
-                pattern = rf'{re.escape(holiday_name)}[:\s]*([^<\n]+)'
-                match = re.search(pattern, page_source, re.IGNORECASE)
-                if match:
-                    hours_text = match.group(1).strip()
-                    if hours_text and len(hours_text) > 2:
-                        clean_hours = re.sub(r'<[^>]+>', '', hours_text)
-                        clean_hours = re.sub(r'\s+', ' ', clean_hours).strip()
-                        if clean_hours and not clean_hours.isdigit():
-                            holiday_matches[holiday_name] = clean_hours
-            
-            if holiday_matches:
-                holiday_data = '\n'.join(f"{holiday}: {hours}" for holiday, hours in holiday_matches.items())
-            
-
-        except Exception:
-            pass
-    
-    return holiday_data
-
-def trigger_kids_club_tooltip(driver, gym_info_section):
-    """Try to trigger kids club hours tooltip with proper validation."""
-    kids_data = None
-    
-    # Check if kids club hours are available
-    page_text = gym_info_section.text.lower()
-    has_kids_club = any(indicator in page_text for indicator in [
-        'view kids club hours', 'kids club hours', 'view kids club',
-        'kids club', 'childcare hours', 'children hours'
-    ])
-    
-    if not has_kids_club:
-        return None
-    
-    # Strategy 1: Look for kids club trigger elements
-    trigger_selectors = [
-        ".//div[contains(@class,'kids-club-hours')]",".//span[contains(text(),'Kids Club')]", ".//div[contains(text(),'Kids Club')]",".//button[contains(text(),'Kids')]",".//div[contains(@class,'kids-club')]",".//span[contains(@class,'kids-club')]",".//a[contains(text(),'Kids Club')]",".//div[contains(text(),'Children')]",".//span[contains(text(),'Childcare')]", ".//div[contains(@class,'childcare')]"]
-    
-    for selector in trigger_selectors:
-        try:
-            triggers = gym_info_section.find_elements(By.XPATH, selector)
-            for trigger in triggers:
-                if trigger.is_displayed():
-                    driver.execute_script("arguments[0].dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));", trigger)
-                    time.sleep(1)
-                    smart_click(driver, trigger)
-                    time.sleep(2)
-                    
-                    exact_xpath = ".//div[@class='kids-club-hours-container']//div[@class='kids-club-tooltip']"
-                    try:
-                        kids_elements = driver.find_elements(By.XPATH, exact_xpath)
-                        for kids_elem in kids_elements:
-                            if kids_elem.is_displayed():
-                                kids_text = kids_elem.get_attribute('textContent') or kids_elem.text
-                                if kids_text and len(kids_text) > 10:
-                                    kids_data = kids_text
-                                    return kids_data
-                    except Exception:
-                        pass
-                    
-                    fallback_selectors = [
-                        ".//div[@class='kids-club-tooltip']",".//div[contains(@class,'kids') and contains(@class,'tooltip')]",".//div[contains(.,'Kids Club') and contains(.,'hours')]",".//div[contains(@class,'tooltip') and contains(.,'Kids')]", ".//div[contains(@class,'tooltip') and contains(.,'children')]", ".//div[contains(@class,'popup') and contains(.,'Kids')]"]
-                    
-                    for kids_sel in fallback_selectors:
-                        try:
-                            kids_elements = driver.find_elements(By.XPATH, kids_sel)
-                            for kids_elem in kids_elements:
-                                if kids_elem.is_displayed():
-                                    kids_text = kids_elem.get_attribute('textContent') or kids_elem.text
-                                    if kids_text and len(kids_text) > 10:
-                                        kids_data = kids_text
-                                        return kids_data
-                        except:
-                            continue
-        except:
-            continue
-
-def scrape_gym_info(driver):
-    """Extract gym information using exact specified XPaths."""
-    gym_info_xpath = "//div[@class='container']//div[@class='header-content']"
-    try:
-        gym_info_section = driver.find_element(By.XPATH, gym_info_xpath)
-    except:
-        return {
-            "name": None,"address": None,"phone": None,"hours": [], "holiday_hours": None,"kids_club_hours": None}
-   
-    # Extract gym information
-    gym_name = safe_extract(driver, ".//h1", gym_info_section)
-    address = safe_extract(driver, ".//div[@class='address info-item']", gym_info_section)
-    if address:
-        address = ' '.join(address.split())
-    phone = safe_extract(driver, ".//div[@class='phone-number info-item']", gym_info_section)
-    hours_elements = safe_extract(driver, ".//div[@class='open-hours info-item']//p", gym_info_section, multiple=True)
-    
-    # Parse hours
-    parsed_hours = {}
-    for hour_text in hours_elements:
-        lines = hour_text.split('\n')
-        for line in lines:
-            if ':' in line:
-                parts = line.split(':', 1)
-                if len(parts) == 2:
-                    day = parts[0].strip().upper()
-                    time_range = parts[1].strip()
-                    parsed_hours[day] = time_range
-    
-    # Extract holiday hours and kids club hours
-    holiday_hours = trigger_holiday_hours_tooltip(driver, gym_info_section)
-    kids_club_hours = trigger_kids_club_tooltip(driver, gym_info_section)
-    
-    return {
-        "name": gym_name, "address": address,"phone": phone,"hours": parsed_hours,"holiday_hours": holiday_hours,"kids_club_hours": kids_club_hours}
-
-def scrape_membership_plans(driver):
-    """Extract membership plans using exact specified XPaths with enhanced detection."""
-    membership_xpaths = [
-        "//section[@class='membership_plans']","//section[contains(@class,'membership_plans')]","//section[contains(@class,'membership')]"]
-    
-    membership_section = None
-    for xpath in membership_xpaths:
-        try:
-            membership_section = driver.find_element(By.XPATH, xpath)
-            break
-        except:
-            continue
-    
-    if not membership_section:
-        return {
-            "section_found": False,"table_found": False, "toggles": [],"plans": {},"amenities": {}}
-    
-    # Find the table
-    try:
-        table = membership_section.find_element(By.TAG_NAME, "table")
-        table_found = True
-    except:
-        return {
-            "section_found": True,"table_found": False,"toggles": [],"plans": {},"amenities": {}}
-
-    # Use exact XPath selectors for membership toggles
-    twelve_month_toggle = None
-    month_to_month_toggle = None
-    
-    try:
-        # Find 12-month commitment toggle (active span)
-        twelve_month_elements = membership_section.find_elements(By.XPATH, ".//table[@class='membership-table']//span[@class='toggle-label active']")
-        if twelve_month_elements:
-            twelve_month_toggle = twelve_month_elements[0]
-    except:
-        pass
-    
-    try:
-        # Find month-to-month commitment toggle (non-active span)
-        month_to_month_elements = membership_section.find_elements(By.XPATH, ".//table[@class='membership-table']//span[@class='toggle-label']")
-        if month_to_month_elements:
-            # Filter out the active one to get the non-active toggle
-            for element in month_to_month_elements:
-                if 'active' not in (element.get_attribute('class') or ''):
-                    month_to_month_toggle = element
-                    break
-    except:
-        pass
-    
-    # Build commitment toggles list
-    commitment_toggles = []
-    if twelve_month_toggle and month_to_month_toggle:
-        commitment_toggles = [("12-Month Commitment", twelve_month_toggle), ("Month-to-Month", month_to_month_toggle)]
-    elif twelve_month_toggle:
-        commitment_toggles = [("12-Month Commitment", twelve_month_toggle)]
-    elif month_to_month_toggle:
-        commitment_toggles = [("Month-to-Month", month_to_month_toggle)]
-    else:
-        # Fallback to original detection method if specific selectors don't work
-        toggle_patterns = [
-            ".//div[contains(@class,'toggle-container')]//button", 
-            ".//div[contains(@class,'membership-toggle')]//button",
-            ".//button[contains(text(),'12-Month') or contains(text(),'Month-to-Month')]",
-            ".//ul[contains(@class,'nav')]//button", 
-            ".//div[contains(@class,'tabs')]//button"
-        ]
-        
-        found_toggles = []
-        for pattern in toggle_patterns:
-            try:
-                elements = membership_section.find_elements(By.XPATH, pattern)
-                for element in elements:
-                    if element.is_displayed():
-                        text = element.text.strip()
-            except:
-                continue
-        
-        # Find toggles by type as fallback
-        twelve_month_fallback = next((elem for text, elem in found_toggles if ('12' in text.lower() and 'month' in text.lower()) or 'annual' in text.lower()), None)
-        month_to_month_fallback = next((elem for text, elem in found_toggles if 'month' in text.lower() and '12' not in text.lower()), None)
-        
-        if twelve_month_fallback and month_to_month_fallback:
-            commitment_toggles = [("12-Month Commitment", twelve_month_fallback), ("Month-to-Month", month_to_month_fallback)]
-        elif twelve_month_fallback:
-            commitment_toggles = [("12-Month Commitment", twelve_month_fallback)]
-        elif month_to_month_fallback:
-            commitment_toggles = [("Month-to-Month", month_to_month_fallback)]
-        else:
-            try:
-                fallback_candidates = membership_section.find_elements(By.XPATH, ".//button | .//span[@role='button'] | .//div[@role='button']")
-                fallback_elements = [(text.strip(), candidate) for candidate in fallback_candidates if candidate.is_displayed() 
-                                   and (text := candidate.text.strip()) and len(text) < 50 
-                                   and not any(skip in text.lower() for skip in ['join', 'sign up', 'contact'])]
-                commitment_toggles = fallback_elements[:2] if fallback_elements else [("Available Plans", None)]
-            except:
-                commitment_toggles = [("Available Plans", None)]
-
-    plans_data = {}
-    amenities = defaultdict(dict)
-
-    amenities_extracted = False
-
-    for label, toggle in commitment_toggles:
-        if toggle:
-            driver.execute_script("arguments[0].scrollIntoView({block: 'center', behavior: 'smooth'});", toggle)
-            time.sleep(1)
-            
-            current_class = toggle.get_attribute('class') or ''
-            aria_selected = toggle.get_attribute('aria-selected') or 'false'
-            is_already_active = ('active' in current_class.lower() or 
-                               'selected' in current_class.lower() or 
-                               aria_selected.lower() == 'true')
-            
-            if not is_already_active:
-                try:
-                    click_successful = False
-                    
-                    try:
-                        toggle.click()
-                        click_successful = True
-                    except:
-                        pass
-                    
-                    if not click_successful:
-                        try:
-                            driver.execute_script("arguments[0].click();", toggle)
-                            click_successful = True
-                        except:
-                            pass
-                    
-                    if not click_successful:
-                        try:
-                            driver.execute_script("arguments[0].dispatchEvent(new MouseEvent('click', {bubbles: true}));", toggle)
-                            click_successful = True
-                        except:
-                            pass
-                    
-                    if click_successful:
-                        time.sleep(3)
-                    else:
-                        continue
-                        
-                except Exception:
-                    continue
-                
-            # Wait for content to load
-            time.sleep(3)
-
-        # Extract plan details
-        try:
-            names = table.find_elements(By.XPATH, ".//h5[contains(@class,'plan-name')]")
-            if not names:
-                names = table.find_elements(By.XPATH, ".//h5")
-            
-            price_elements = table.find_elements(By.XPATH, ".//h2[contains(@class,'plan-price')]")
-            if not price_elements:
-                price_elements = table.find_elements(By.XPATH, ".//h2[contains(text(),'$')]")
-            
-            promos = table.find_elements(By.XPATH, ".//p[contains(@class,'offer-expires')]")
-            if not promos:
-                promos = table.find_elements(By.XPATH, ".//p[contains(text(),'expires') or contains(text(),'Expires')]")
-            
-            join_buttons = table.find_elements(By.XPATH, ".//a[@class='btn chuze-yellow it join-btn']")
-            
-            plans_data[label] = []
-            for i, name_elem in enumerate(names):
-                price_text = ""
-                join_url = ""
-                additional_details = []
-                
-                if i < len(price_elements):
-                    raw_price = price_elements[i].text.strip()
-                    clean_price = raw_price.replace('\n', ' ').strip()
-                    
-                    price_matches = re.findall(r'\$(\d+\.?\d*)', clean_price)
-                    if price_matches:
-                        main_price = price_matches[0]
-                        if '.' not in main_price:
-                            main_price += '.99'
-                        
-                        price_text = f"${main_price}/mo"
-                    else:
-                        price_text = clean_price
-                
-                if i < len(join_buttons):
-                    join_url = join_buttons[i].get_attribute('href') or ""
-                
-                # Extract plan-specific content
-                
-                try:
-                    # Look for plan-specific content in pricing columns
-                    plan_cards = membership_section.find_elements(By.XPATH, ".//div[contains(@class,'plan-card') or contains(@class,'membership-card') or contains(@class,'pricing-card')]")
-                    
-                    if plan_cards and i < len(plan_cards):
-                        plan_card = plan_cards[i]
-                        card_text = plan_card.text.strip()
-                        
-                        if card_text:
-                            lines = card_text.split('\n')
-                            for line in lines:
-                                line = line.strip()
-                                if line and len(line) > 1:
-                                    if (any(keyword in line.lower() for keyword in ['enrollment', 'annual', 'fee', 'get', 'special', 'bonus', 'free', 'weeks']) or
-                                        'expires' in line.lower()):
-                                        additional_details.append(line)
-                    
-                    # Try to find pricing content in the plan column structure
-                    try:
-                        column_content = membership_section.find_elements(By.XPATH, f".//table//td[{i+2}] | .//div[contains(@class,'column')][{i+1}] | .//div[contains(@class,'plan')][{i+1}]")
-                        
-                        for column in column_content:
-                            column_html = column.get_attribute('innerHTML') or ''
-                            if 'icon-check' in column_html or 'icon-cross' in column_html:
-                                continue
-                                
-                            column_text = column.text.strip()
-                            if column_text:
-                                lines = column_text.split('\n')
-                                for line in lines:
-                                    line = line.strip()
-                                    if line and len(line) > 1 and line not in additional_details:
-                                        if (any(keyword in line.lower() for keyword in ['enrollment', 'annual', 'fee', 'get', 'special', 'bonus', 'free', 'weeks']) or
-                                            'expires' in line.lower()):
-                                            additional_details.append(line)
-                    except:
-                        pass
-        
-                    # Fallback search if limited content found
-                    if len(additional_details) < 2:
-                        all_text = membership_section.text
-                        lines = all_text.split('\n')
-                        
-                        plan_name = name_elem.text.strip().upper()
-                        found_plan_section = False
-                        
-                        for j, line in enumerate(lines):
-                            line = line.strip()
-                            
-                            if plan_name.lower() in line.lower():
-                                found_plan_section = True
-                                continue
-                            
-                            if found_plan_section and line:
-                                if (any(keyword in line.lower() for keyword in ['get', 'enrollment', 'annual', 'expires']) and
-                                    len(line) < 50 and line not in additional_details):
-                                    additional_details.append(line)
-                                    
-                                other_plans = ['BASIC', 'PREMIUM', 'MORE', 'CHUZE MAX']
-                                if any(other_plan in line.upper() for other_plan in other_plans if other_plan != plan_name):
-                                    break
-                    
-                    # Remove duplicates
-                    additional_details = list(dict.fromkeys(additional_details))
-                    
-                except Exception:
-                    pass
-
-                plan_data = {
-                    "name": name_elem.text.strip().upper(),"price": price_text,"promo": promos[i].text.strip() if i < len(promos) else "","additional_details": additional_details, "join_url": join_url}
-                
-                plans_data[label].append(plan_data)
-                
-        except Exception:
-            plans_data[label] = []
-
-        # Extract amenities matrix only once
-        if not amenities_extracted:
-            try:
-                amenity_rows = []
-                
-                try:
-                    amenity_rows = table.find_elements(By.XPATH, ".//tbody//tr")
-                except:
-                    pass
-                
-                if not amenity_rows:
-                    try:
-                        amenity_rows = table.find_elements(By.XPATH, ".//tr")
-                    except:
-                        pass
-                
-                if not amenity_rows:
-                    amenities_extracted = True
-                    continue
-                
-                processed_amenities = set()
-                
-                for row_idx, row in enumerate(amenity_rows):
-                    try:
-                        cols = row.find_elements(By.TAG_NAME, "td")
-                        if len(cols) < 2:
-                            continue
-                        
-                        amenity_cell = cols[0]
-                        amenity = amenity_cell.text.strip()
-                        
-                        if not amenity or amenity.lower() in ['basic', 'premium', 'more', 'membership type', 'plan']:
-                            continue
-                        
-                        if amenity in processed_amenities:
-                            continue
-                            
-                        processed_amenities.add(amenity)
-                        
-                        # Process each tier column
-                        actual_tiers = []
-                        if len(cols) >= 5:
-                            actual_tiers = ['Basic', 'Premium', 'More', 'ChuzeMax']
-                        elif len(cols) >= 4:
-                            actual_tiers = ['Basic', 'Premium', 'More']
-                        elif len(cols) >= 3:
-                            actual_tiers = ['Basic', 'Premium']
-                        elif len(cols) >= 2:
-                            actual_tiers = ['Basic']
-                        
-                        for idx, tier in enumerate(actual_tiers):
-                            try:
-                                col_idx = idx + 1
-                                if col_idx >= len(cols):
-                                    amenities[tier][amenity] = 'unknown'
-                                    continue
-                                
-                                cell = cols[col_idx]
-                                html = cell.get_attribute('innerHTML').lower()
-                                cell_text = cell.text.strip()
-                                
-                                has_check = any(pattern in html for pattern in [
-                                    'icon-check', 'fa-check', 'checkmark', '✓', 'check-yes', 
-                                    'icon-tick', 'success', 'included'
-                                ])
-                                
-                                has_cross = any(pattern in html for pattern in [
-                                    'icon-cross', 'fa-times', 'fa-x', '✗', 'cross', 'not-included',
-                                    'icon-close', 'exclude'
-                                ])
-                                
-                                text_yes = any(pattern in cell_text.lower() for pattern in ['yes', 'included', 'available'])
-                                text_no = any(pattern in cell_text.lower() for pattern in ['no', 'not included', 'unavailable'])
-                                text_addon = any(pattern in cell_text.lower() for pattern in ['+', 'add-on', 'addon', 'additional'])
-                                
-                                # Special handling for ChuzeMax
-                                if tier == 'ChuzeMax':
-                                    if 'smoothie' in amenity.lower() or 'blend' in amenity.lower() or 'chuze blend' in amenity.lower():
-                                        amenities[tier][amenity] = 'add-on'
-                                    elif has_check or text_yes or (not has_cross and not text_no and not text_addon):
-                                        amenities[tier][amenity] = 'yes'
-                                    elif text_addon or '+' in cell_text:
-                                        amenities[tier][amenity] = 'add-on'
-                                    else:
-                                        amenities[tier][amenity] = 'yes'
-                                else:
-                                    if has_check or text_yes:
-                                        amenities[tier][amenity] = 'yes'
-                                    elif has_cross or text_no:
-                                        amenities[tier][amenity] = 'no'
-                                    elif text_addon or '+' in cell_text:
-                                        amenities[tier][amenity] = 'add-on'
-                                    else:
-                                        if cell_text and len(cell_text) < 50:
-                                            cleaned_text = cell_text.replace('+', 'add-on')
-                                            amenities[tier][amenity] = cleaned_text
-                                        else:
-                                            amenities[tier][amenity] = 'unknown'
-                                        
-                            except Exception:
-                                amenities[tier][amenity] = 'unknown'
-                    
-                    except Exception:
-                        continue
-                
-                amenities_extracted = True
-                
-            except Exception:
-                amenities_extracted = True
-
-    return {
-        "section_found": True,
-        "table_found": table_found,
-        "toggles": [label for label, _ in commitment_toggles],
-        "plans": plans_data,
-        "amenities": dict(amenities)
-    }
-
-def scrape_animated_numbers(driver):
-    """Extract animated numbers section using flexible XPath."""
-    section_xpaths = [
-        "//section[@class='animated-numbers aos-init aos-animate']",
-        "//section[contains(@class,'animated-numbers')]",
-        "//section[@class='animated-numbers']"
+    # Holiday keywords for extraction
+    HOLIDAY_KEYWORDS = [
+        'Easter', 'Memorial Day', 'Independence Day', 'Labor Day', 'Halloween', 
+        'Thanksgiving', 'Black Friday', 'Christmas', 'Christmas Eve', 
+        'Christmas Day', 'New Year', 'New Year\'s Day', 'New Year\'s Eve'
     ]
     
-    section = None
+    # URLs to scrape
+    URLS_TO_SCRAPE = [
+        "https://www.fit19.com/locations/american-canyon",
+        "https://www.fit19.com/locations/claremont",
+        "https://www.fit19.com/locations/newark",
+        "https://www.fit19.com/locations/camarillo",
+        "https://www.fit19.com/locations/chatsworth",
+        "https://www.fit19.com/locations/covina",
+        "https://www.fit19.com/locations/daly-city",
+        "https://www.fit19.com/locations/danville",
+        "https://www.fit19.com/locations/dublin",
+        "https://www.fit19.com/locations/eagle-rock",
+        "https://www.fit19.com/locations/hayward",
+        "https://www.fit19.com/locations/livermore",
+        "https://www.fit19.com/locations/mira-loma",
+        "https://www.fit19.com/locations/moorpark",
+        "https://www.fit19.com/locations/moreno-valley",
+        "https://www.fit19.com/locations/morgan-hill",
+        "https://www.fit19.com/locations/newbury-park",
+        "https://www.fit19.com/locations/oakland",
+        "https://www.fit19.com/locations/oxnard",
+        "https://www.fit19.com/locations/perris",
+        "https://www.fit19.com/locations/rancho-cucamonga",
+        "https://www.fit19.com/locations/redlands",
+        "https://www.fit19.com/locations/rialto",
+        "https://www.fit19.com/locations/river-vale",
+        "https://www.fit19.com/locations/san-bruno",
+        "https://www.fit19.com/locations/santa-barbara",
+        "https://www.fit19.com/locations/sylmar",
+        "https://www.fit19.com/locations/thousand-oaks",
+        "https://www.fit19.com/locations/west-covina",
+        "https://www.fit19.com/locations/yucaipa"
+    ]
     
-    for xpath in section_xpaths:
+    @staticmethod
+    def safe_extract(driver, xpath: str, attribute: Optional[str] = None, 
+                    multiple: bool = False, context=None) -> Any:
+        """Universal extraction function for text, attributes, and multiple elements."""
         try:
-            section = driver.find_element(By.XPATH, xpath)
-            break
+            element_source = context if context else driver
+            if multiple:
+                elements = element_source.find_elements(By.XPATH, xpath)
+                if attribute:
+                    return [elem.get_attribute(attribute) for elem in elements if elem.get_attribute(attribute)]
+                else:
+                    return [elem.text.strip() for elem in elements if elem.text.strip()]
+            else:
+                element = element_source.find_element(By.XPATH, xpath)
+                if attribute:
+                    return element.get_attribute(attribute)
+                else:
+                    return element.text.strip()
+        except Exception:
+            return [] if multiple else None
+    
+    @staticmethod
+    def check_section_exists(driver, xpath: str) -> bool:
+        """Check if a section exists on the page."""
+        try:
+            return driver.find_element(By.XPATH, xpath) is not None
+        except Exception:
+            return False
+    
+    @staticmethod
+    def clean_address(address_text: str) -> Optional[str]:
+        """Clean and format address properly."""
+        if not address_text:
+            return None
+        cleaned = re.sub(r'\s+', ' ', address_text.strip())
+        return re.sub(r'Get Directions', '', cleaned).strip()
+    
+    @staticmethod
+    def remove_duplicates_preserve_order(items: List[str]) -> List[str]:
+        """Remove duplicates from list while preserving order."""
+        unique_items = []
+        seen = set()
+        for item in items:
+            normalized = ' '.join(item.split()).lower()
+            if normalized not in seen:
+                unique_items.append(item)
+                seen.add(normalized)
+        return unique_items
+    
+    @staticmethod
+    def extract_location_name(url: str) -> str:
+        """Extract location name from URL for filename."""
+        try:
+            parts = url.strip('/').split('/')
+            if 'locations' in parts:
+                idx = parts.index('locations')
+                if idx + 1 < len(parts):
+                    return parts[idx + 1]
         except:
-            continue
-    
-    if not section:
-        try:
-            numbers_divs = driver.find_elements(By.XPATH, "//div[@class='numbers']")
-            if numbers_divs:
-                numbers_div = numbers_divs[0]
-                section = numbers_div.find_element(By.XPATH, "./ancestor::section[1]")
-            else:
-                return {"exists": False}
-        except Exception:
-            return {"exists": False}
-    
-    # Scroll to trigger animations
-    driver.execute_script("arguments[0].scrollIntoView({block: 'center', behavior: 'smooth'});", section)
-    time.sleep(3)
-    
-    try:
-        # Extract content
-        heading = safe_extract(driver, ".//div[@class='content']//h3", section) or safe_extract(driver, ".//h3", section)
-        side_heading = safe_extract(driver, ".//div[@class='content']//h2", section) or safe_extract(driver, ".//h2", section)
-        content = safe_extract(driver, ".//div[@class='content']//p", section, multiple=True) or safe_extract(driver, ".//p", section, multiple=True)
-        
-        # Extract stats
-        stats = []
-        stats_descriptions = []
-        
-        try:
-            single_numbers = section.find_elements(By.XPATH, ".//div[contains(@class,'single-number')]")
-            
-            for i, single_num in enumerate(single_numbers):
-                try:
-                    whole_number_div = single_num.find_element(By.XPATH, ".//div[@class='whole-number']")
-                    
-                    number = ""
-                    try:
-                        number_elem = whole_number_div.find_element(By.XPATH, ".//span[contains(@class,'number')]")
-                        number = number_elem.text.strip()
-                        
-                        if not number:
-                            data_number = number_elem.get_attribute('data-number')
-                            if data_number:
-                                number = data_number
-                    except:
-                        continue
-                    
-                    postfix = ""
-                    try:
-                        postfix_elem = whole_number_div.find_element(By.XPATH, ".//span[@class='postfix']")
-                        postfix = postfix_elem.text.strip()
-                    except:
-                        pass
-                    
-                    plus = ""
-                    try:
-                        plus_elem = whole_number_div.find_element(By.XPATH, ".//span[@class='plus']")
-                        plus = plus_elem.text.strip()
-                    except:
-                        pass
-                    
-                    if number:
-                        complete_stat = f"{number}{postfix}{plus}"
-                        stats.append(complete_stat)
-                    
-                    try:
-                        desc_elem = single_num.find_element(By.XPATH, ".//div[@class='number-description']//p")
-                        if desc_elem:
-                            description = desc_elem.text.strip()
-                            stats_descriptions.append(description)
-                        else:
-                            stats_descriptions.append("")
-                    except:
-                        stats_descriptions.append("")
-                        
-                except Exception:
-                    continue
-                    
-        except Exception:
             pass
-        
-        # Fallback methods if needed
-        if not stats:
-            try:
-                whole_numbers = section.find_elements(By.XPATH, ".//div[@class='whole-number']")
-                
-                for i, whole_num in enumerate(whole_numbers):
-                    stat_text = whole_num.text.strip()
-                    if stat_text:
-                        stats.append(stat_text)
-                
-                desc_elements = section.find_elements(By.XPATH, ".//div[@class='number-description']//p")
-                for desc_elem in desc_elements:
-                    desc_text = desc_elem.text.strip()
-                    if desc_text:
-                        stats_descriptions.append(desc_text)
-                            
-            except Exception:
-                pass
-        
-        # Ensure matching arrays
-        while len(stats_descriptions) < len(stats):
-            stats_descriptions.append("")
-        
-        return {
-            "exists": True,"heading": heading,"side_heading": side_heading, "content": content, "stats": stats,"stats_descriptions": stats_descriptions}
+        return "location"
     
-    except Exception:
-        return {"exists": False}
-
-def scrape_section(driver, config):
-    """Generic section scraper based on configuration."""
-    try:
-        driver.find_element(By.XPATH, config['section_xpath'])
-        result = {"exists": True}
+    @staticmethod
+    def extract_city_from_address(address: str) -> str:
+        """Extract city and state from address for title."""
+        if not address:
+            return "LOCATION"
         
-        for key, xpath_config in config['extracts'].items():
-            if isinstance(xpath_config, dict):
-                result[key] = safe_extract(driver, xpath_config['xpath'], multiple=xpath_config.get('multiple', False))
-            else:
-                result[key] = safe_extract(driver, xpath_config)
+        parts = [part.strip() for part in address.split(',')]
         
-        return result
-    except Exception:
-        return {"exists": False}
+        if len(parts) >= 3:
+            city = parts[1].strip()
+            state = parts[2].strip().split()[0]
+            return f"{city.upper()}, {state.upper()}"
+        elif len(parts) >= 2:
+            city = parts[-2].strip()
+            state = parts[-1].strip().split()[0]
+            return f"{city.upper()}, {state.upper()}"
+        
+        return "LOCATION"
 
-def scrape_virtual_tour(driver):
-    return scrape_section(driver, {
-        'section_xpath': "//section[@class='virtual-tour-gallery']",
-        'extracts': {
-            'heading': "//section[@class='virtual-tour-gallery']//div[@class='content']//h2",
-            'content': {'xpath': "//section[@class='virtual-tour-gallery']//div[@class='content']//p", 'multiple': True},
-            'tour_button': "//section[@class='virtual-tour-gallery']//div[@class='content']//div[@class='btn toggle-tour active']",
-            'gallery_button': "//section[@class='virtual-tour-gallery']//div[@class='content']//div[@class='btn toggle-gallery']"
-        }
-    })
 
-def scrape_kids_club(driver):
-    return scrape_section(driver, {
-        'section_xpath': "//div[@class='slide slick-slide slick-current slick-active']",
-        'extracts': {
-            'heading': "//div[@class='slide slick-slide slick-current slick-active']//div[@class='content']//h2",
-            'tagline': "//div[@class='slide slick-slide slick-current slick-active']//div[@class='content']//h3",
-            'content': {'xpath': "//div[@class='slide slick-slide slick-current slick-active']//div[@class='content']//p", 'multiple': True}
-        }
-    })
+class WebDriverManager:
+    """Manages Chrome WebDriver initialization and configuration."""
+    
+    def __init__(self):
+        self.driver = None
+    
+    def get_driver(self) -> webdriver.Chrome:
+        """Initialize Chrome driver with optimized options."""
+        options = Options()
+        options.add_argument("--headless=new")
+        options.add_argument("--disable-gpu")
+        options.add_argument("--window-size=1920,3000")
+        options.add_argument("--ignore-certificate-errors")
+        options.add_argument("--allow-insecure-localhost")
+        options.add_argument("--disable-blink-features=AutomationControlled")
+        options.add_argument("--no-sandbox")
+        options.add_argument("--disable-dev-shm-usage")
+        options.add_argument("--disable-web-security")
+        options.add_argument("--disable-features=VizDisplayCompositor")
+        options.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+        options.add_experimental_option("excludeSwitches", ["enable-automation"])
+        options.add_experimental_option('useAutomationExtension', False)
 
-def scrape_more_about(driver):
-    return scrape_section(driver, {
-        'section_xpath': "//section[@class='content']//div[@class='container']",
-        'extracts': {
-            'headings1': {'xpath': "//section[@class='content']//div[@class='container']//h2", 'multiple': True},
-            'headings2': {'xpath': "//section[@class='content']//div[@class='container']//span[@class='chuze-blue']", 'multiple': True},
-            'content': {'xpath': "//section[@class='content']//div[@class='container']//p", 'multiple': True}
-        }
-    })
-
-def scrape_below_content(driver):
-    return scrape_section(driver, {
-        'section_xpath': "//section[@class='content']",
-        'extracts': {
-            'headings': {'xpath': "//section[@class='content']//div[@class='container']//h1", 'multiple': True},
-            'taglines': {'xpath': "//div[contains(@style, 'padding: 20px')]", 'multiple': True},
-            'content': {'xpath': "//section[@class='content']//div[@class='container']//p", 'multiple': True}
-        }
-    })
-
-def scrape_desk_only_content(driver):
-    """Extract desk-only content section using exact XPath."""
-    for xpath in ["//section[@class='content ']//div[@class='container']//div[@class='desk-only']",
-                  "//section[@class='content']//div[@class='container']//div[@class='desk-only']",
-                  "//div[@class='desk-only']", "//section[contains(@class,'content')]//div[@class='desk-only']"]:
         try:
-            desk_section = driver.find_element(By.XPATH, xpath)
-            section_text = desk_section.text.strip()
-            return {
-                "exists": True,
-                "content": [section_text] if section_text else [],
-                "headings": [h.text.strip() for h in safe_extract(driver, ".//h1 | .//h2 | .//h3 | .//h4 | .//h5 | .//h6", desk_section, elements=True) if h.text.strip()],
-                "paragraphs": [p.text.strip() for p in safe_extract(driver, ".//p", desk_section, elements=True) if p.text.strip()] or 
-                             [d.text.strip() for d in safe_extract(driver, ".//div", desk_section, elements=True) if d.text.strip() and len(d.text.strip()) > 10]
-            }
+            self.driver = webdriver.Chrome(options=options)
+            self.driver.execute_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+            return self.driver
+        except Exception as e:
+            raise Exception(f"Failed to initialize Chrome driver: {e}")
+    
+    def wait_for_dynamic_content(self, location_name: str) -> bool:
+        """Wait for location-specific content to load with optimized retry logic."""
+        try:
+            wait = WebDriverWait(self.driver, 30)
+            wait.until(EC.presence_of_element_located((By.XPATH, "//div[@class='membership-options']")))
+            wait.until(EC.presence_of_element_located((By.XPATH, "//li[contains(@class,'plan-preview')]")))
+            
+            for attempt in range(10):
+                join_links = self.driver.find_elements(By.XPATH, "//a[contains(@href,'join-now')]")
+                if join_links:
+                    for link in join_links:
+                        href = link.get_attribute('href')
+                        if href and location_name.lower() in href.lower():
+                            return True
+                time.sleep(2)
+            return False
         except Exception:
-            continue
-    return {"exists": False}
+            return False
+    
+    def quit(self):
+        """Quit the WebDriver."""
+        if self.driver:
+            self.driver.quit()
 
-def scrape_try_7_day_pass(driver):
-    """Extract 'try a 7 day pass' link if available using enhanced detection."""
-    try:
-        # Primary XPath as specified by user
-        primary_xpath = "//section[@class='content']//div[@class='container']//p//a"
+
+class GymInfoExtractor:
+    """Extracts basic gym information including contact details and hours."""
+    
+    def __init__(self, driver):
+        self.driver = driver
+    
+    def extract(self) -> Dict[str, Any]:
+        """Extract gym information using consolidated extraction."""
+        gym_info = {
+            "name": Fit19_scrapper.safe_extract(self.driver, "//div[@class='page-section__body']//h1"),
+            "address": Fit19_scrapper.clean_address(Fit19_scrapper.safe_extract(self.driver, "//div[@class='local-box__info']//div[@class='local-box__info-contact']//p[@class='address']")),
+            "phone": Fit19_scrapper.safe_extract(self.driver, "//div[@class='local-box__info']//div[@class='local-box__info-contact']//p[@class='phone']"),
+            "hours": Fit19_scrapper.safe_extract(self.driver, "//div[@class='local-box__info-hours']//div[@class='gym-hours']//p", multiple=True),
+            "holiday_hours": [],
+            "join_now_url": Fit19_scrapper.safe_extract(self.driver, "//div[@class='local-box__buttons']//span[@class='hs-cta-node button--square']//a[@class='button button--ghost join-cta']", "href"),
+            "free_pass_url": None
+        }
         
-        # Additional fallback XPaths for comprehensive detection
-        link_xpaths = [
-            primary_xpath,
-            "//section[@class='content']//a",
-            "//div[@class='container']//p//a",
-            "//p//a",
-            "//a[contains(text(), '7') and (contains(text(), 'day') or contains(text(), 'Day'))]",
-            "//a[contains(text(), 'free') and (contains(text(), 'pass') or contains(text(), 'trial'))]",
-            "//a[contains(text(), 'try') and (contains(text(), 'pass') or contains(text(), 'trial'))]"
+        # Extract holiday hours
+        gym_info["holiday_hours"] = self._extract_holiday_hours()
+        
+        # Extract free pass URL
+        gym_info["free_pass_url"] = self._extract_free_pass_url()
+        
+        return gym_info
+    
+    def _extract_holiday_hours(self) -> List[str]:
+        """Extract holiday hours with enhanced logic."""
+        holiday_buttons = [
+            "//div[contains(text(), 'Holiday Hours') or contains(text(), 'View Holiday')]",
+            "//a[contains(text(), 'Holiday Hours') or contains(text(), 'View Holiday')]",
+            "//button[contains(text(), 'Holiday Hours') or contains(text(), 'View Holiday')]",
+            "//*[contains(@class, 'holiday') and contains(text(), 'Hours')]",
+            "//*[contains(@class, 'holiday') and contains(text(), 'View')]"
         ]
         
-        # Enhanced detection patterns
-        seven_day_patterns = ['7 day', 'seven day', '7-day', 'seven-day', '7day']
-        
-        for xpath in link_xpaths:
+        for button_xpath in holiday_buttons:
             try:
-                link_elements = driver.find_elements(By.XPATH, xpath)
-                
-                for link_elem in link_elements:
-                    try:
-                        link_text = link_elem.text.strip()
-                        link_url = link_elem.get_attribute('href') or ""
+                elements = self.driver.find_elements(By.XPATH, button_xpath)
+                for elem in elements:
+                    if elem.is_displayed():
+                        self.driver.execute_script("arguments[0].click();", elem)
+                        time.sleep(1)
                         
-                        if link_text and link_url:
-                            link_text_lower = link_text.lower()
-                            url_lower = link_url.lower()
-                            
-                            # Check for 7-day specific patterns
-                            has_seven_day = any(pattern in link_text_lower for pattern in seven_day_patterns)
-                            has_trial = any(pattern in link_text_lower for pattern in ['trial', 'pass', 'free'])
-                            url_has_trial = any(pattern.replace(' ', '-') in url_lower for pattern in ['7-day', 'trial', 'pass', 'free'])
-                            
-                            if has_seven_day or (has_trial and ('7' in link_text or 'day' in link_text_lower)) or url_has_trial:
-                                return {
-                                    "exists": True,
-                                    "url": link_url,
-                                    "text": link_text
-                                }
-                    except Exception:
-                        continue
-                        
-            except Exception:
+                        holiday_content = self._extract_holiday_content()
+                        if holiday_content:
+                            cleaned_hours = self._process_holiday_content(holiday_content)
+                            if cleaned_hours:
+                                return Fit19_scrapper.remove_duplicates_preserve_order(cleaned_hours)[:15]
+            except:
                 continue
         
-        return {"exists": False}
-    except Exception:
-        return {"exists": False}
-
-def scrape_faqs(driver):
-    """Extract FAQ section using exact XPath with proper question-answer pairing."""
-    try:
-        faq_section = driver.find_element(By.XPATH, "//section[@class='faqs']")
-        faq_heading = safe_extract(driver, "//div[@class='title']//h1")
-        faq_openers = safe_extract(driver, "//section[@class='faqs']//div[@class='faq-opener']", elements=True)
+        # Fallback: try direct extraction without clicking
+        return self._extract_holiday_hours_fallback()
+    
+    def _extract_holiday_content(self) -> List[str]:
+        """Extract holiday content from various selectors."""
+        content_xpaths = [
+            "//aside[@id='holiday-hours']//div[@class='holiday-hours__text']//p",
+            "//div[@class='holiday-hours__text']//p",
+            "//div[@class='tooltip__content']//p",
+            "//div[@class='tooltip__content']//div",
+            "//div[contains(@class, 'holiday-hours')]//p[not(contains(text(), 'View'))]",
+            "//*[contains(@class, 'tooltip')]//p[not(contains(text(), 'View'))]",
+            "//div[contains(@class, 'popup')]//p",
+            "//*[contains(@class, 'overlay')]//p",
+            "//div[contains(@class, 'modal')]//p"
+        ]
         
-        questions, answers = [], []
-        for opener in faq_openers:
-            try:
-                question_text = opener.text.strip()
-                if question_text:
-                    questions.append(question_text)
-                    smart_click(driver, opener)
-                    try:
-                        parent = opener.find_element(By.XPATH, "./parent::*")
-                        answer_paragraphs = parent.find_elements(By.XPATH, ".//p[not(ancestor::div[@class='faq-opener'])]")
-                        answer_text = " ".join([p.text.strip() for p in answer_paragraphs if p.text.strip() and p.text.strip() != question_text])
-                        answers.append(answer_text or "Answer not available")
-                    except:
-                        answers.append("Answer not available")
-            except Exception:
+        holiday_content = []
+        for content_xpath in content_xpaths:
+            if 'holiday-hours__text' in content_xpath:
+                elements = self.driver.find_elements(By.XPATH, content_xpath)
+                for elem in elements:
+                    inner_html = elem.get_attribute('innerHTML')
+                    if inner_html:
+                        processed_html = inner_html.replace('<br>', '\n').replace('<br/>', '\n').replace('<br />', '\n')
+                        text_content = re.sub(r'<[^>]+>', '', processed_html)
+                        text_content = re.sub(r'[ \t]+', ' ', text_content).strip()
+                        if text_content and len(text_content) > 10:
+                            holiday_content.append(text_content)
+            else:
+                content = Fit19_scrapper.safe_extract(self.driver, content_xpath, multiple=True)
+                holiday_content.extend([c for c in content if c and len(c) > 5 and "View" not in c])
+        
+        # Also try to get complete tooltip content
+        complete_content_xpaths = [
+            "//div[@class='tooltip__content']",
+            "//div[contains(@class, 'popup-content')]",
+            "//div[contains(@class, 'modal-content')]"
+        ]
+        
+        for complete_xpath in complete_content_xpaths:
+            complete_text = Fit19_scrapper.safe_extract(self.driver, complete_xpath)
+            if complete_text and len(complete_text) > 30:
+                lines = complete_text.split('\n')
+                for line in lines:
+                    line = line.strip()
+                    if line and len(line) > 5 and any(word in line for word in ['Day', 'Open', 'Close', 'Closed', 'Easter', 'Memorial', 'Independence', 'Labor', 'Thanksgiving', 'Christmas', 'New Year']):
+                        holiday_content.append(line)
+        
+        return holiday_content
+    
+    def _process_holiday_content(self, holiday_content: List[str]) -> List[str]:
+        """Process and clean holiday content."""
+        cleaned_hours = []
+        
+        for item in holiday_content:
+            item = item.strip()
+            
+            # Skip unwanted content
+            if any(skip in item.lower() for skip in ['jarvis avenue', 'newark, ca', 'get directions', 'mon-', 'tue-', 'wed-', 'thu-', 'fri-', 'sat-', 'sun-']):
                 continue
+            
+            # Skip regular gym hours format
+            if re.match(r'^(mon|tue|wed|thu|fri|sat|sun).*:\s*\d+', item, re.IGNORECASE):
+                continue
+            
+            # Special handling for newline-separated holiday content
+            if '\n' in item:
+                processed_hours = self._process_multiline_holiday_content(item, cleaned_hours)
+                cleaned_hours.extend(processed_hours)
+            else:
+                # Original logic for single-line items
+                found_holiday = next((h for h in Fit19_scrapper.HOLIDAY_KEYWORDS if h.lower() in item.lower()), None)
+                if found_holiday and any(time_word in item for time_word in ['Open', 'Close', 'Closed', 'AM', 'PM']):
+                    cleaned = ' '.join(item.split())
+                    if len(cleaned) > 10 and cleaned not in cleaned_hours:
+                        cleaned_hours.append(cleaned)
         
-        if not questions:
-            questions = safe_extract(driver, "//section[@class='faqs']//p", multiple=True)
-            answers = ["Answer not available"] * len(questions)
+        return cleaned_hours
+    
+    def _process_multiline_holiday_content(self, content: str, existing_hours: List[str]) -> List[str]:
+        """Process multiline holiday content."""
+        lines = content.split('\n')
+        current_holiday = ""
+        open_time = ""
+        close_time = ""
+        processed_hours = []
         
-        return {"exists": True, "heading": faq_heading, "questions": questions, "answers": answers}
-    except Exception:
-        return {"exists": False}
-
-def clean_text(text):
-    """Clean and format text content."""
-    if not text:
-        return ""
-    
-    # Remove excessive whitespace and normalize
-    text = ' '.join(text.split())
-    
-    # Remove unwanted patterns in one pass
-    unwanted_pattern = r'(?i)(SELECT PLAN|JOIN NOW|VIRTUAL TOUR\s*IMAGE GALLERY|\$\d+\.\d+\s*/mo\s*\$\d+\.\d+\s*/mo|Expires on \d+/\d+/\d+|as low as \$\d+\.\d+|starting at \$\d+\.\d+|from \$\d+\.\d+|^in\s+[A-Za-z\s]+,\s*[A-Z]{2}$)'
-    text = re.sub(unwanted_pattern, '', text)
-    
-    # Replace common substitutions and normalize
-    text = text.replace(' + ', ' add-on ').replace('+', 'add-on')
-    
-    return ' '.join(text.split())
-
-def extract_location_name(url):
-    """Extract location name from URL for filename."""
-    try:
-        parts = url.strip('/').split('/')
-        idx = parts.index('gym-locations')
-        return f"chuze_fitness_{parts[idx + 2]}" if idx + 2 < len(parts) else "chuze_fitness_location"
-    except:
-        return "chuze_fitness_location"
-
-def parse_holiday_hours(holiday_text):
-    """Parse holiday hours text into structured format."""
-    if not holiday_text:
-        return {}
-    
-    holidays, current_holiday = {}, None
-    holiday_names = ['Labor Day', 'Halloween', 'Thanksgiving', 'Christmas Eve', 'Christmas Day', 
-                     "New Year's Eve", "New Year's Day", 'Indigenous Peoples Day', 'Veterans Day']
-    
-    for line in holiday_text.split('\n'):
-        line = line.strip()
-        if not line:
-            continue
-        
-        for holiday in holiday_names:
-            if holiday in line:
-                if ':' in line:
-                    parts = line.split(':', 1)
-                    if len(parts) == 2:
-                        hours = re.sub(r'\s*-?\s*Regular Hours\s*-?\s*', '', parts[1].strip())
-                        holidays[holiday] = hours or 'Regular Hours'
-                else:
-                    current_holiday = holiday
-                break
-        else:
-            if current_holiday and line:
-                hours = re.sub(r'\s*-?\s*Regular Hours\s*-?\s*', '', line)
-                holidays[current_holiday] = hours or 'Regular Hours'
-                current_holiday = None
-    
-    return holidays
-
-def parse_kids_club_hours_text(text):
-    """Parse kids club hours text and return formatted lines."""
-    text = text.strip()
-    days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-    
-    # Try structured parsing first
-    parts = re.split(r'\b(' + '|'.join(days) + r')\b', text)
-    parts = [p.strip() for p in parts if p.strip()]
-    
-    current_day, formatted_hours = None, []
-    for part in parts:
-        if part in days:
-            current_day = part
-        elif current_day and part:
-            formatted_line = parse_kids_club_hours_line(current_day, part)
-            if formatted_line:
-                formatted_hours.append(formatted_line)
-            current_day = None
-    
-    # Fallback to line-by-line approach
-    if not formatted_hours:
-        for line in text.split('\n'):
+        for line in lines:
             line = line.strip()
-            if line and any(day in line for day in days):
-                formatted_line = parse_kids_club_hours_line(line)
-                if formatted_line:
-                    formatted_hours.append(formatted_line)
-    
-    return formatted_hours
-
-def parse_kids_club_hours_line(day_or_line, hours_text=None):
-    """Parse and format kids club hours for a specific day or full line."""
-    if hours_text is None:
-        # Called with full line - fallback mode
-        line = day_or_line.strip()
-        day_match = re.match(r'^(\w+)\s+', line)
-        if day_match:
-            day = day_match.group(1)
-            hours_text = line[len(day):].strip()
-        else:
-            return line
-    else:
-        # Called with separate day and hours
-        day = day_or_line
-        hours_text = hours_text.strip()
-    
-    # Handle cases with both morning and evening
-    if 'Morning:' in hours_text and 'Evening:' in hours_text:
-        parts = hours_text.split('Evening:')
-        if len(parts) == 2:
-            morning_part = parts[0].replace('Morning:', '').strip()
-            evening_part = parts[1].strip()
-            return f"{day}: {morning_part} & {evening_part}"
-    
-    # Handle cases with only morning
-    elif 'Morning:' in hours_text:
-        morning_part = hours_text.replace('Morning:', '').strip()
-        return f"{day}: {morning_part}"
-    
-    # Handle simple cases like "Closed"
-    elif 'Closed' in hours_text:
-        return f"{day}: Closed"
-    
-    # Default case - return the formatted text
-    elif hours_text:
-        return f"{day}: {hours_text}"
-    
-    return None
-
-def format_amenity_line(amenity):
-    """Format amenity name and description on a single line."""
-    if '\n' in amenity:
-        lines = amenity.split('\n', 1)
-        return f"{lines[0].strip()} - {lines[1].strip()}" if len(lines) == 2 else amenity
-    return amenity
-
-def write_markdown(data, url, output_dir):
-    """Write the scraped data into a markdown file matching the exact format."""
-    
-    # Generate filename with location_ prefix and _cleaned suffix
-    location_name = extract_location_name(url)
-    # Remove the chuze_fitness_ prefix since we'll add location_ prefix
-    if location_name.startswith('chuze_fitness_'):
-        location_name = location_name[14:]  # Remove 'chuze_fitness_' prefix
-    filename = os.path.join(output_dir, f"location_chuze_fitness_{location_name}_cleaned.md")
-    
-    with open(filename, 'w', encoding='utf-8') as f:
-        # Title
-        gym_name = data['gym_info']['name'] or "Chuze Fitness Location"
-        f.write(f"# {gym_name}\n\n")
+            if not line:
+                continue
+            
+            # Enhanced holiday name detection
+            found_holiday = self._detect_holiday_name(line, existing_hours)
+            
+            if found_holiday:
+                # If we have a previous complete holiday, add it
+                if current_holiday and (open_time or close_time):
+                    holiday_entry = f"{current_holiday} {open_time} {close_time}".strip()
+                    if len(holiday_entry) > 5 and holiday_entry not in processed_hours:
+                        processed_hours.append(holiday_entry)
+                
+                # Start new holiday
+                current_holiday = found_holiday
+                open_time = ""
+                close_time = ""
+            elif 'open' in line.lower() and any(char.isdigit() for char in line):
+                open_time = line
+            elif 'close' in line.lower() and (any(char.isdigit() for char in line) or 'closed' in line.lower()):
+                close_time = line
+            elif line.lower() == 'closed':
+                close_time = 'Closed'
+                # If we have Christmas and it's closed, it's Christmas Day
+                if current_holiday == 'Christmas Eve' and close_time == 'Closed':
+                    current_holiday = 'Christmas Day'
         
-        # Basic Information
-        f.write("##  Basic Information\n")
-        f.write(f"- **Name**: {gym_name}\n")
+        # Add the last holiday if complete
+        if current_holiday and (open_time or close_time):
+            holiday_entry = f"{current_holiday} {open_time} {close_time}".strip()
+            if len(holiday_entry) > 5 and holiday_entry not in processed_hours:
+                processed_hours.append(holiday_entry)
+        
+        return processed_hours
+    
+    def _detect_holiday_name(self, line: str, existing_hours: List[str]) -> Optional[str]:
+        """Detect holiday name from line with enhanced logic."""
+        line_lower = line.lower()
+        
+        # Specific holiday matching
+        if 'easter' in line_lower:
+            return 'Easter'
+        elif 'christmas eve' in line_lower:
+            return 'Christmas Eve'
+        elif 'christmas day' in line_lower:
+            return 'Christmas Day'
+        elif 'christmas' in line_lower:
+            christmas_eve_exists = any("Christmas Eve" in h for h in existing_hours)
+            return 'Christmas Day' if christmas_eve_exists else 'Christmas Eve'
+        elif "new year's eve" in line_lower or 'new years eve' in line_lower:
+            return "New Year's Eve"
+        elif "new year's day" in line_lower or 'new years day' in line_lower:
+            return "New Year's Day"
+        elif 'new year' in line_lower:
+            ny_eve_exists = any("New Year's Eve" in h for h in existing_hours)
+            return "New Year's Day" if ny_eve_exists else "New Year's Eve"
+        else:
+            # Use keyword matching for other holidays
+            return next((h for h in Fit19_scrapper.HOLIDAY_KEYWORDS if h.lower() in line_lower), None)
+    
+    def _extract_holiday_hours_fallback(self) -> List[str]:
+        """Fallback method to extract holiday hours without clicking."""
+        fallback_xpaths = [
+            "//aside[@id='holiday-hours']//div[@class='holiday-hours__text']//p",
+            "//div[@class='holiday-hours__text']//p",
+            "//div[@class='holiday-hours holiday-hours--active']//aside[@class='holiday-hours__tooltip']//div[@class='holiday-hours__text']//p",
+            "//div[@class='holiday-hours']//div[@class='holiday-hours__text']//p",
+            "//div[contains(@class, 'holiday-hours')]//div[contains(@class, 'tooltip')]//p",
+            "//div[contains(@class, 'holiday-hours')]//aside//p",
+            "//aside[contains(@class, 'holiday-hours')]//p",
+            "//div[@class='holiday-hours']//p[not(contains(text(), 'View'))]"
+        ]
+        
+        for xpath in fallback_xpaths:
+            if 'holiday-hours__text' in xpath:
+                elements = self.driver.find_elements(By.XPATH, xpath)
+                fallback_content = []
+                for elem in elements:
+                    inner_html = elem.get_attribute('innerHTML')
+                    if inner_html:
+                        processed_html = inner_html.replace('<br>', '\n').replace('<br/>', '\n').replace('<br />', '\n')
+                        text_content = re.sub(r'<[^>]+>', '', processed_html)
+                        text_content = re.sub(r'[ \t]+', ' ', text_content).strip()
+                        if text_content and len(text_content) > 10:
+                            fallback_content.append(text_content)
+                    else:
+                        text = elem.text.strip()
+                        if text and len(text) > 10:
+                            fallback_content.append(text)
+                
+                if fallback_content:
+                    cleaned_hours = []
+                    for content in fallback_content:
+                        processed_hours = self._process_multiline_holiday_content(content, cleaned_hours)
+                        cleaned_hours.extend(processed_hours)
+                    
+                    if cleaned_hours:
+                        return Fit19_scrapper.remove_duplicates_preserve_order(cleaned_hours)[:15]
+            else:
+                holiday_text = Fit19_scrapper.safe_extract(self.driver, xpath, multiple=True)
+                if holiday_text:
+                    cleaned_hours = []
+                    for text in holiday_text:
+                        if text and len(text) > 10 and "View" not in text:
+                            has_holiday = any(keyword.lower() in text.lower() for keyword in Fit19_scrapper.HOLIDAY_KEYWORDS)
+                            has_time_info = any(time_word in text for time_word in ['Open', 'Close', 'Closed', 'AM', 'PM', 'am', 'pm', ':'])
+                            
+                            if has_holiday or has_time_info:
+                                cleaned = ' '.join(text.split())
+                                if len(cleaned) > 10 and cleaned not in cleaned_hours:
+                                    cleaned_hours.append(cleaned)
+                    
+                    if cleaned_hours:
+                        return Fit19_scrapper.remove_duplicates_preserve_order(cleaned_hours)[:15]
+        
+        return []
+    
+    def _extract_free_pass_url(self) -> Optional[str]:
+        """Extract free pass URL."""
+        free_pass_selectors = [
+            "//span[@class='hs-cta-node button--square']//a[@class='button popup offer-cta']",
+            "//a[@class='button popup offer-cta']",
+            "//a[contains(@class, 'offer-cta')]"
+        ]
+        
+        for selector in free_pass_selectors:
+            url = Fit19_scrapper.safe_extract(self.driver, selector, "href")
+            if url:
+                return url
+        
+        return None
+
+
+class VaultExtractor:
+    """Extracts vault section information."""
+    
+    def __init__(self, driver):
+        self.driver = driver
+    
+    def extract(self) -> Dict[str, Any]:
+        """Extract vault section if available."""
+        vault_data = {"exists": False, "heading": None, "side_content": None, "main_content": [], "facilities": [], "learn_more_url": None}
+        
+        vault_selectors = [
+            "//div[@class='container container--base']//div[@class='page-section__body']//div[@class='text twocol__right ']",
+            "//div[contains(@class, 'twocol__right')]",
+            "//section[contains(@class, 'vault')]"
+        ]
+        
+        if any(Fit19_scrapper.check_section_exists(self.driver, selector) for selector in vault_selectors):
+            vault_data["exists"] = True
+            base_xpath = "//div[@class='container container--base']//div[@class='page-section__body']//div[@class='text twocol__right']"
+            vault_data.update({
+                "heading": Fit19_scrapper.safe_extract(self.driver, f"{base_xpath}//h2"),
+                "side_content": Fit19_scrapper.safe_extract(self.driver, f"{base_xpath}//h3"),
+                "main_content": Fit19_scrapper.safe_extract(self.driver, f"{base_xpath}//p", multiple=True),
+                "facilities": Fit19_scrapper.safe_extract(self.driver, f"{base_xpath}//ul[@class='two-columns']//li", multiple=True),
+                "learn_more_url": Fit19_scrapper.safe_extract(self.driver, f"{base_xpath}//a", "href")
+            })
+        
+        return vault_data
+
+
+class DescriptionExtractor:
+    """Extracts gym description and amenities."""
+    
+    def __init__(self, driver):
+        self.driver = driver
+    
+    def extract(self) -> Dict[str, Any]:
+        """Extract gym description section avoiding vault and manager content."""
+        description_data = {"heading": None, "content": [], "amenities": []}
+        
+        all_headings = Fit19_scrapper.safe_extract(self.driver, "//div[@class='container container--base']//div[@class='page-section__body']//h2", multiple=True)
+        for heading in all_headings:
+            if heading and not any(word in heading.upper() for word in ['VAULT', 'MANAGER', 'MEET OUR']):
+                description_data["heading"] = heading
+                break
+        
+        # Filter content excluding vault and manager sections
+        all_paragraphs = Fit19_scrapper.safe_extract(self.driver, "//div[@class='container container--base']//div[@class='page-section__body']//p", multiple=True)
+        vault_content = set(Fit19_scrapper.safe_extract(self.driver, "//div[@class='text twocol__right ']//p", multiple=True))
+        manager_content = set(Fit19_scrapper.safe_extract(self.driver, "//div[@class='managers-list__manager-info']//p", multiple=True))
+        
+        for paragraph in all_paragraphs:
+            if (paragraph and paragraph not in vault_content and paragraph not in manager_content and
+                not any(phrase in paragraph.lower() for phrase in ['club manager', 'meet our', 'fitness journey began'])):
+                    description_data["content"].append(paragraph)
+        
+        description_data["amenities"] = Fit19_scrapper.safe_extract(self.driver, "//div[@class='container container--base']//div[@class='page-section__body']//div[@class='twocol__amenities']//ul[@class='amenities-list two-columns']//li", multiple=True)
+        
+        return description_data
+
+
+class MembershipExtractor:
+    """Extracts membership plans with toggle support and enhanced fee extraction."""
+    
+    def __init__(self, driver):
+        self.driver = driver
+    
+    def extract(self) -> Dict[str, Any]:
+        """Extract membership plans with toggle support and enhanced fee extraction."""
+        membership_data = {"exists": False, "commitments": {}, "disclaimer": None}
+        
+        try:
+            membership_section = self.driver.find_element(By.XPATH, "//div[@class='membership-options']")
+            self.driver.execute_script("arguments[0].scrollIntoView();", membership_section)
+            
+            # Extract disclaimer note
+            membership_data["disclaimer"] = self._extract_disclaimer()
+            
+            # Check for commitment toggle
+            commitment_toggles = self.driver.find_elements(By.XPATH, "//fieldset[@class='membership-options__commitment']//label")
+            
+            if commitment_toggles:
+                # Handle toggle-based membership plans
+                self._extract_toggle_based_plans(commitment_toggles, membership_data)
+            else:
+                # Fallback to original logic for non-toggle plans
+                self._extract_default_plans(membership_data)
+                
+        except:
+            pass
+        
+        return membership_data
+    
+    def _extract_disclaimer(self) -> Optional[str]:
+        """Extract disclaimer note from membership options."""
+        disclaimer_text = Fit19_scrapper.safe_extract(self.driver, "//small[@class='membership-options__disclaimer']")
+        return disclaimer_text.strip() if disclaimer_text else None
+    
+    def _extract_toggle_based_plans(self, commitment_toggles: List, membership_data: Dict[str, Any]):
+        """Extract plans with commitment toggles."""
+        for toggle in commitment_toggles:
+            try:
+                # Click the toggle to switch commitment type
+                self.driver.execute_script("arguments[0].click();", toggle)
+                time.sleep(2)
+                
+                # Extract commitment type from toggle text
+                commitment_text = toggle.text.strip()
+                if not commitment_text:
+                    commitment_text = "Default Commitment"
+                
+                # SWAP THE COMMITMENT TYPES - the titles are currently incorrect
+                if "12" in commitment_text.lower() and "month" in commitment_text.lower():
+                    actual_commitment_type = "Month-to-Month"
+                elif "month" in commitment_text.lower():
+                    actual_commitment_type = "12-Month Commitment"
+                else:
+                    actual_commitment_type = commitment_text
+                
+                # Extract plans for this commitment type
+                plans = self.driver.find_elements(By.XPATH, "//div[@class='membership-options']//li[contains(@class,'plan-preview')]")
+                if not plans:
+                    plans = self.driver.find_elements(By.XPATH, "//div[@class='membership-options']//li")
+                
+                commitment_plans = []
+                
+                for i, plan in enumerate(plans, 1):
+                    plan_data = self._extract_single_plan(plan, i, actual_commitment_type)
+                    if self._validate_plan(plan_data):
+                        commitment_plans.append(plan_data)
+                
+                if commitment_plans:
+                    membership_data["commitments"][actual_commitment_type] = commitment_plans
+                    membership_data["exists"] = True
+                    
+            except:
+                continue
+    
+    def _extract_default_plans(self, membership_data: Dict[str, Any]):
+        """Extract plans without commitment toggles."""
+        plans = self.driver.find_elements(By.XPATH, "//div[@class='membership-options']//li[contains(@class,'plan-preview')]")
+        if not plans:
+            plans = self.driver.find_elements(By.XPATH, "//div[@class='membership-options']//li")
+        
+        if plans:
+            membership_data["exists"] = True
+            default_plans = []
+            
+            for i, plan in enumerate(plans, 1):
+                plan_data = self._extract_single_plan(plan, i, "Default")
+                if self._validate_plan(plan_data):
+                    default_plans.append(plan_data)
+            
+            if default_plans:
+                membership_data["commitments"]["Default"] = default_plans
+    
+    def _extract_single_plan(self, plan, plan_number: int, commitment_type: str) -> Dict[str, Any]:
+        """Extract data for a single membership plan."""
+        plan_data = {
+            "heading": None, "sub_heading": None, "descriptor": None, "pricing": None,
+            "striked_price": None, "enrollment_fee": None, "enrollment_description": None,
+            "annual_fee": None, "fees_description": None, "offer_expire": None, "select_membership_url": None,
+            "commitment_type": commitment_type,
+            "amenities": {"amenities_list": [], "amenities_tooltips": [], "amenities_urls": []}
+        }
+        
+        plan_text = plan.text
+        
+        # Extract plan name
+        plan_data["heading"] = self._extract_plan_name(plan, plan_number)
+        
+        # Extract sub-heading and descriptor
+        self._extract_plan_metadata(plan, plan_text, plan_data)
+        
+        # Extract pricing information
+        self._extract_pricing_info(plan, plan_text, plan_data)
+        
+        # Extract join link
+        self._extract_join_link(plan, plan_data)
+        
+        # Extract amenities
+        self._extract_amenities(plan, plan_data)
+        
+        return plan_data
+    
+    def _extract_plan_name(self, plan, plan_number: int) -> str:
+        """Extract plan name from various selectors."""
+        name_selectors = [".//h3", ".//h2", ".//h4"]
+        for selector in name_selectors:
+            try:
+                name_elem = plan.find_element(By.XPATH, selector)
+                name = name_elem.text.strip()
+                if name and len(name) > 0 and name not in ['What\'s included?', 'Select This Membership']:
+                    if len(name) >= 3 or name.lower() in ['premium', 'basic', 'standard', 'plus', 'pro']:
+                        return name
+            except:
+                continue
+        
+        return f"Plan {plan_number}"
+    
+    def _extract_plan_metadata(self, plan, plan_text: str, plan_data: Dict[str, Any]):
+        """Extract sub-heading and descriptor."""
+        if "All Access + The Vault" in plan_text:
+            plan_data["sub_heading"] = "All Access + The Vault"
+        elif "All Access" in plan_text:
+            plan_data["sub_heading"] = "All Access"
+        
+        # Extract sub-headline from plan-preview__header
+        try:
+            sub_headline_elem = plan.find_element(By.XPATH, ".//div[@class='plan-preview__header']//p")
+            sub_headline_text = sub_headline_elem.text.strip()
+            if sub_headline_text:
+                plan_data["sub_heading"] = sub_headline_text
+        except:
+            pass
+        
+        if "Most Popular" in plan_text:
+            plan_data["descriptor"] = "Most Popular!"
+        elif "Best Value" in plan_text:
+            plan_data["descriptor"] = "Best Value!"
+    
+    def _extract_pricing_info(self, plan, plan_text: str, plan_data: Dict[str, Any]):
+        """Extract all pricing-related information."""
+        # Extract pricing
+        pricing_patterns = [
+            r'\$(\d{1,3}(?:\.\d{2})?)\s*/\s*monthly',
+            r'(\$\d{1,3}(?:\.\d{2})?)\s*/\s*mo(?:nth)?',
+            r'\$(\d{1,3}(?:\.\d{2})?)\s*per\s*month'
+        ]
+        
+        for pattern in pricing_patterns:
+            match = re.search(pattern, plan_text, re.IGNORECASE)
+            if match:
+                price = match.group(1)
+                if not price.startswith('$'):
+                    price = f"${price}"
+                plan_data["pricing"] = f"{price} /mo"
+                break
+        
+        # Extract striked price
+        try:
+            recurring_base_elem = plan.find_element(By.XPATH, ".//div[@class='plan-preview__recurring-base']")
+            base_html = recurring_base_elem.get_attribute('innerHTML')
+            if base_html:
+                del_match = re.search(r'<del>\$(\d{1,3}(?:\.\d{2})?)</del>', base_html)
+                if del_match:
+                    plan_data["striked_price"] = f"~~${del_match.group(1)}~~"
+        except:
+            pass
+        
+        # Extract enrollment fee
+        enrollment_patterns = [
+            r'~~\$(\d{1,3}(?:\.\d{2})?)~~\s*\$(\d{1,3}(?:\.\d{2})?)\s*to\s*Join',
+            r'\$(\d{1,3}(?:\.\d{2})?)\s*to\s*Join'
+        ]
+        
+        for pattern in enrollment_patterns:
+            match = re.search(pattern, plan_text, re.IGNORECASE)
+            if match:
+                if len(match.groups()) == 2:
+                    plan_data["enrollment_fee"] = f"~~${match.group(1)}~~ ${match.group(2)} to Join!"
+                else:
+                    plan_data["enrollment_fee"] = f"${match.group(1)} to Join!"
+                break
+        
+        # Extract fees section content
+        self._extract_fees_description(plan, plan_data)
+        
+        # Extract offer expiration
+        expire_match = re.search(r'Offer expires (\d{1,2}/\d{1,2}/\d{2,4})', plan_text, re.IGNORECASE)
+        if expire_match:
+            plan_data["offer_expire"] = f"expires on {expire_match.group(1)}"
+    
+    def _extract_fees_description(self, plan, plan_data: Dict[str, Any]):
+        """Extract fees description with HTML processing."""
+        try:
+            fees_elem = plan.find_element(By.XPATH, ".//div[@class='plan-preview__fees']//div[@class='plan-preview__price-description']")
+            fees_html = fees_elem.get_attribute('innerHTML')
+            if fees_html:
+                processed_html = fees_html.replace('<del>', '~~').replace('</del>', '~~')
+                fees_text = re.sub(r'<[^>]+>', '', processed_html)
+                fees_text = ' '.join(fees_text.split()).strip()
+                # Filter out the normally~~$24.99~~ line
+                if fees_text and not re.match(r'^normally~~\$\d+\.\d+~~$', fees_text.strip()):
+                    plan_data["fees_description"] = fees_text
+                    
+                    # Extract annual fee if present
+                    annual_patterns = [
+                        r'\$(\d{1,3}(?:\.\d{2})?)\s*Annual\s*Fee',
+                        r'Annual\s*Fee.*?\$(\d{1,3}(?:\.\d{2})?)',
+                        r'\$(\d{1,3}(?:\.\d{2})?)\s*per\s*year'
+                    ]
+                    for pattern in annual_patterns:
+                        match = re.search(pattern, fees_text, re.IGNORECASE)
+                        if match:
+                            plan_data["annual_fee"] = f"${match.group(1)} Annual Fee"
+                            break
+        except:
+            pass
+        
+        # Extract additional fees content from recurring-base
+        try:
+            recurring_fees_elem = plan.find_element(By.XPATH, ".//div[@class='plan-preview__fees']//div[@class='plan-preview__recurring-base']")
+            recurring_fees_html = recurring_fees_elem.get_attribute('innerHTML')
+            if recurring_fees_html:
+                processed_html = recurring_fees_html.replace('<del>', '~~').replace('</del>', '~~')
+                recurring_fees_text = re.sub(r'<[^>]+>', '', processed_html)
+                recurring_fees_text = ' '.join(recurring_fees_text.split()).strip()
+                # Filter out the normally~~$24.99~~ line
+                if recurring_fees_text and not re.match(r'^normally~~\$\d+\.\d+~~$', recurring_fees_text.strip()):
+                    if plan_data.get("fees_description"):
+                        plan_data["fees_description"] += f" {recurring_fees_text}"
+                    else:
+                        plan_data["fees_description"] = recurring_fees_text
+            else:
+                recurring_fees_text = recurring_fees_elem.text.strip()
+                # Filter out the normally~~$24.99~~ line
+                if recurring_fees_text and not re.match(r'^normally~~\$\d+\.\d+~~$', recurring_fees_text.strip()):
+                    if plan_data.get("fees_description"):
+                        plan_data["fees_description"] += f" {recurring_fees_text}"
+                    else:
+                        plan_data["fees_description"] = recurring_fees_text
+        except:
+            pass
+    
+    def _extract_join_link(self, plan, plan_data: Dict[str, Any]):
+        """Extract join/select membership link."""
+        link_selectors = [
+            ".//a[contains(text(),'Select This Membership')]",
+            ".//a[contains(@href,'join-now')]",
+            ".//a[contains(text(),'Join')]"
+        ]
+        
+        for selector in link_selectors:
+            try:
+                link_elem = plan.find_element(By.XPATH, selector)
+                link = link_elem.get_attribute('href')
+                if link:
+                    plan_data["select_membership_url"] = link
+                    break
+            except:
+                continue
+    
+    def _extract_amenities(self, plan, plan_data: Dict[str, Any]):
+        """Extract amenities for the plan."""
+        details_elements = plan.find_elements(By.XPATH, ".//details")
+        for details in details_elements:
+            try:
+                if not details.get_attribute("open"):
+                    summary = details.find_element(By.XPATH, ".//summary")
+                    self.driver.execute_script("arguments[0].click();", summary)
+                
+                amenity_items = details.find_elements(By.XPATH, ".//li")
+                for amenity_elem in amenity_items:
+                    try:
+                        # Check for tooltip
+                        has_tooltip = None
+                        try:
+                            has_tooltip = amenity_elem.find_element(By.CLASS_NAME, "tooltip")
+                        except:
+                            pass
+                        
+                        if has_tooltip:
+                            self._extract_tooltip_amenity(has_tooltip, plan_data)
+                        else:
+                            self._extract_regular_amenity(amenity_elem, plan_data)
+                    except:
+                        continue
+            except:
+                continue
+    
+    def _extract_tooltip_amenity(self, has_tooltip, plan_data: Dict[str, Any]):
+        """Extract amenity with tooltip."""
+        try:
+            button_elem = has_tooltip.find_element(By.CLASS_NAME, "tooltip__toggle")
+            self.driver.execute_script("arguments[0].click();", button_elem)
+            time.sleep(0.1)
+            
+            amenity_name = button_elem.text.strip()
+            tooltip_text = ""
+            
+            try:
+                tooltip_content_div = has_tooltip.find_element(By.XPATH, ".//div[@class='tooltip__content']//div")
+                innerHTML = tooltip_content_div.get_attribute("innerHTML")
+                if innerHTML:
+                    tooltip_text = re.sub(r'<[^>]+>', ' ', innerHTML).strip()
+                    tooltip_text = ' '.join(tooltip_text.split())
+            except:
+                pass
+            
+            link_url = Fit19_scrapper.safe_extract(has_tooltip, ".//a", "href")
+                
+            if amenity_name:
+                if link_url and tooltip_text:
+                    formatted_amenity = f"[{amenity_name}]({link_url}): {tooltip_text}"
+                elif tooltip_text:
+                    formatted_amenity = f"{amenity_name}: {tooltip_text}"
+                elif link_url:
+                    formatted_amenity = f"[{amenity_name}]({link_url})"
+                else:
+                    formatted_amenity = amenity_name
+                
+                if not any(skip in formatted_amenity.lower() for skip in ['learn more', 'what\'s included']):
+                    plan_data["amenities"]["amenities_list"].append(formatted_amenity)
+                    plan_data["amenities"]["amenities_urls"].append(link_url or "")
+        except:
+            pass
+        finally:
+            try:
+                self.driver.execute_script("arguments[0].click();", button_elem)
+            except:
+                pass
+    
+    def _extract_regular_amenity(self, amenity_elem, plan_data: Dict[str, Any]):
+        """Extract regular amenity without tooltip."""
+        amenity_text = amenity_elem.text.strip()
+        if amenity_text and len(amenity_text) > 2:
+            if not any(skip in amenity_text.lower() for skip in ['learn more', 'what\'s included']):
+                amenity_url = Fit19_scrapper.safe_extract(amenity_elem, ".//a", "href")
+                formatted_amenity = f"[{amenity_text}]({amenity_url})" if amenity_url else amenity_text
+                plan_data["amenities"]["amenities_list"].append(formatted_amenity)
+                plan_data["amenities"]["amenities_urls"].append(amenity_url or "")
+    
+    def _validate_plan(self, plan_data: Dict[str, Any]) -> bool:
+        """Validate that the plan has sufficient data."""
+        has_pricing = plan_data["pricing"] or plan_data["enrollment_fee"]
+        has_meaningful_name = plan_data["heading"] and not plan_data["heading"].startswith("Plan ")
+        has_amenities = len(plan_data["amenities"]["amenities_list"]) >= 2
+        has_join_link = plan_data["select_membership_url"]
+        
+        return (has_pricing or plan_data["descriptor"] or 
+                (has_meaningful_name and (has_amenities or has_join_link)) or
+                (plan_data["sub_heading"] and plan_data["amenities"]["amenities_list"]))
+
+
+class ManagerExtractor:
+    """Extracts manager section information."""
+    
+    def __init__(self, driver):
+        self.driver = driver
+    
+    def extract(self) -> Dict[str, Any]:
+        """Extract manager section with streamlined detection."""
+        manager_data = {"exists": False, "managers": []}
+        
+        manager_xpaths = [
+            "//section[@id='managers']//div[@class='managers-list']//div[@class='managers-list__manager-info']",
+            "//section[@id='managers']//div[contains(@class,'manager-info')]",
+            "//div[@id='managers']//div[contains(@class,'manager')]",
+            "//*[@id='managers']//*[contains(@class,'manager')]"
+        ]
+        
+        manager_elements = []
+        for xpath in manager_xpaths:
+            try:
+                elements = self.driver.find_elements(By.XPATH, xpath)
+                if elements:
+                    manager_elements = elements
+                    break
+            except:
+                continue
+        
+        if not manager_elements:
+            return manager_data
+        
+        manager_data["exists"] = True
+        
+        for manager_element in manager_elements:
+            try:
+                manager_info = self._extract_single_manager(manager_element)
+                if manager_info['name'] or (manager_info['title_and_about'] and len(manager_info['title_and_about']) > 10):
+                    manager_data["managers"].append(manager_info)
+            except:
+                continue
+        
+        if not manager_data["managers"]:
+            manager_data["exists"] = False
+        
+        return manager_data
+    
+    def _extract_single_manager(self, manager_element) -> Dict[str, str]:
+        """Extract information for a single manager."""
+        manager_info = {}
+        
+        # Extract manager name
+        name_selectors = [".//h4", ".//h3", ".//h2"]
+        manager_name = ""
+        for selector in name_selectors:
+            try:
+                name_elem = manager_element.find_element(By.XPATH, selector)
+                name_text = name_elem.text.strip()
+                if name_text and len(name_text) < 50:
+                    if not any(generic in name_text.lower() for generic in ['meet our', 'manager', 'about']):
+                        manager_name = name_text
+                        break
+            except:
+                continue
+        
+        manager_info['name'] = manager_name
+        
+        # Extract description
+        p_texts = Fit19_scrapper.safe_extract(self.driver, ".//p", multiple=True, context=manager_element)
+        meaningful_p_texts = []
+        
+        for p_text in p_texts:
+            if (p_text and len(p_text.strip()) > 20 and 
+                p_text.strip() != manager_info['name'] and
+                not any(skip in p_text.lower() for skip in ['meet our', 'contact', 'phone:', 'email:']) and
+                p_text.strip() not in ['Club Manager', 'General Manager']):
+                meaningful_p_texts.append(p_text.strip())
+        
+        if not meaningful_p_texts:
+            # Fallback to full text extraction
+            manager_full_text = manager_element.text.strip()
+            if manager_full_text and len(manager_full_text) > 50:
+                lines = [line.strip() for line in manager_full_text.split('\n') if line.strip()]
+                for line in lines:
+                    if (len(line) > 30 and line != manager_info['name'] and
+                        line not in ['Club Manager', 'General Manager'] and
+                        'fitness journey' in line.lower()):
+                        meaningful_p_texts.append(line)
+        
+        manager_info['title_and_about'] = " ".join(meaningful_p_texts) if meaningful_p_texts else ""
+        
+        return manager_info
+
+
+class PassExtractor:
+    """Extracts 3-day pass section information."""
+    
+    def __init__(self, driver):
+        self.driver = driver
+    
+    def extract(self) -> Dict[str, Any]:
+        """Extract 3-day pass section if available."""
+        pass_data = {"exists": False, "heading": None, "description": [], "signup_url": None}
+        
+        pass_selectors = [
+            "//div[@class='page-section__body']//div[@class='cta-banner__left text--medium']",
+            "//div[contains(@class, 'cta-banner')]"
+        ]
+        
+        if any(Fit19_scrapper.check_section_exists(self.driver, selector) for selector in pass_selectors):
+                pass_data["exists"] = True
+                pass_data["heading"] = Fit19_scrapper.safe_extract(self.driver, "//div[@class='page-section__body']//div[@class='cta-banner__left text--medium']//h2")
+                pass_data["description"] = Fit19_scrapper.safe_extract(self.driver, "//div[@class='page-section__body']//div[@class='cta-banner__left text--medium']//p", multiple=True)
+            
+                signup_selectors = [
+                "//div[@class='page-section__body']//div[@class='cta-banner__right']//a",
+                    "//a[@class='button popup offer-cta']"
+            ]
+        
+                for selector in signup_selectors:
+                    signup_url = Fit19_scrapper.safe_extract(self.driver, selector, "href")
+                    if signup_url:
+                        pass_data["signup_url"] = signup_url
+                        break
+        
+        return pass_data
+
+
+class DataValidator:
+    """Validates extracted data for location-specific content."""
+    
+    @staticmethod
+    def validate_extracted_data(data: Dict[str, Any], location_name: str) -> bool:
+        """Validate that extracted data is location-specific, not template data."""
+        if data.get('membership', {}).get('exists') and data['membership'].get('commitments'):
+            for commitment_type, plans in data['membership']['commitments'].items():
+                for plan in plans:
+                    join_url = plan.get('select_membership_url', '')
+                    if join_url:
+                        join_url_lower = join_url.lower()
+                        river_vale_patterns = ['river-vale', 'river+vale', 'river%20vale', 'rivervale']
+                        if any(pattern in join_url_lower for pattern in river_vale_patterns):
+                            return False
+        return True
+
+
+class MarkdownWriter:
+    """Handles markdown file generation and formatting."""
+    
+    def __init__(self):
+        self.current_date = datetime.now().strftime("%d-%m-%y")
+        self.output_dir = f"fit19_location_{self.current_date}"
+    
+    def write_markdown(self, data: Dict[str, Any], url: str) -> str:
+        """Write the scraped data into a markdown file matching the exact campbell.md format."""
+        os.makedirs(self.output_dir, exist_ok=True)
+        
+        location_name = Fit19_scrapper.extract_location_name(url)
+        filename = f"location_{location_name}_cleaned.md"
+        filepath = os.path.join(self.output_dir, filename)
+        
+        with open(filepath, 'w', encoding='utf-8') as f:
+            self._write_header(f, data, url, location_name)
+            self._write_location_details(f, data)
+            self._write_gym_timings(f, data)
+            self._write_vault_section(f, data)
+            self._write_about_club(f, data)
+            self._write_amenities(f, data)
+            self._write_membership_plans(f, data)
+            self._write_manager_information(f, data)
+            self._write_three_day_pass(f, data)
+        
+        return filepath
+    
+    def _write_header(self, f, data: Dict[str, Any], url: str, location_name: str):
+        """Write the markdown header."""
+        if data['gym_info'].get('name'):
+            f.write(f"# {data['gym_info']['name']}\n\n")
+        elif data['gym_info']['address']:
+            city_name = Fit19_scrapper.extract_city_from_address(data['gym_info']['address'])
+            f.write(f"# {city_name}\n\n")
+        else:
+            f.write(f"# {location_name.upper()}\n\n")
+        
+        f.write(f"**URL:** {url}\n\n")
+    
+    def _write_location_details(self, f, data: Dict[str, Any]):
+        """Write location details section."""
+        f.write("## Location Details\n")
+        f.write("- **Club Type:** Fitness Club\n")
         
         if data['gym_info']['address']:
-            f.write(f"- **Address**: {data['gym_info']['address']}\n")
+            f.write(f"- **Address:** {data['gym_info']['address']}\n")
+            encoded_address = data['gym_info']['address'].replace(' ', '+').replace(',', ',')
+            f.write(f"- **Google Maps:** [Get Directions](https://www.google.com/maps/dir/Current+Location/{encoded_address})\n")
         
         if data['gym_info']['phone']:
-            f.write(f"- **Phone**: {data['gym_info']['phone']}\n")
+            f.write(f"- **Phone:** {data['gym_info']['phone']}\n")
         
-        f.write(f"- **Website**: [{gym_name}]({url})\n")
-        f.write("- **Join Now**: [Join Now](https://chuzefitness.com/membership/join-now/)\n\n")
+        if data['gym_info']['join_now_url']:
+            f.write(f"- **[Join Now]({data['gym_info']['join_now_url']})**\n")
         
-        # Operating Hours
-        f.write("##  Operating Hours\n")
-        if data['gym_info']['hours']:
-            for day, hours in data['gym_info']['hours'].items():
-                f.write(f"- **{day}**: {hours}\n")
+        pass_url = data['gym_info']['free_pass_url'] or (data['three_day_pass']['signup_url'] if data['three_day_pass']['exists'] else None)
+        if pass_url:
+            f.write(f"- **[Free 3-Day Gym Pass]({pass_url})**\n")
+        
         f.write("\n")
+    
+    def _write_gym_timings(self, f, data: Dict[str, Any]):
+        """Write gym timings section."""
+        f.write("## Gym Timings\n\n")
+        f.write("### Gym Hours\n\n")
         
-        # Holiday Hours
+        if data['gym_info']['hours']:
+            if isinstance(data['gym_info']['hours'], list):
+                for hour in data['gym_info']['hours']:
+                    f.write(f"- {hour}\n")
+            else:
+                f.write(f"- {data['gym_info']['hours']}\n")
+            f.write("\n")
+        
         if data['gym_info']['holiday_hours']:
-            holiday_dict = parse_holiday_hours(data['gym_info']['holiday_hours'])
-            if holiday_dict:  # Only write if we have actual holiday data
-                f.write("###  Holiday Hours\n")
-            for holiday, hours in holiday_dict.items():
-                f.write(f"- **{holiday}**: {hours}\n")
+            f.write("### Holiday Hours\n\n")
+            if isinstance(data['gym_info']['holiday_hours'], list):
+                for hour in data['gym_info']['holiday_hours']:
+                    f.write(f"- {hour}\n")
+            else:
+                f.write(f"- {data['gym_info']['holiday_hours']}\n")
             f.write("\n")
-        
-        # Kids Club Hours
-        if data['gym_info']['kids_club_hours']:
-            kids_hours_text = data['gym_info']['kids_club_hours']
-            if isinstance(kids_hours_text, str):
-                cleaned_hours = clean_text(kids_hours_text)
-                if cleaned_hours:
-                    f.write("###  Kids Club Hours\n")
-                    if ':' in cleaned_hours and any(day in cleaned_hours.upper() for day in ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']):
-                        parsed_hours = parse_kids_club_hours_text(cleaned_hours)
-                        for formatted_line in parsed_hours:
-                            f.write(f"- **{formatted_line}**\n")
-                    else:
-                        f.write(f"- **Hours**: {cleaned_hours}\n")
+    
+    def _write_vault_section(self, f, data: Dict[str, Any]):
+        """Write vault section."""
+        if data['vault_section']['exists']:
+            f.write("## Vault Information\n")
+            if data['vault_section']['heading']:
+                f.write(f"{data['vault_section']['heading']}\n")
+            if data['vault_section']['side_content']:
+                f.write(f"{data['vault_section']['side_content']}\n")
+            for content in data['vault_section']['main_content']:
+                f.write(f"{content}\n")
+            if data['vault_section']['facilities']:
+                for facility in data['vault_section']['facilities']:
+                    f.write(f"- {facility}\n")
+            if data['vault_section']['learn_more_url']:
+                f.write(f"[Learn More]({data['vault_section']['learn_more_url']})\n")
             f.write("\n")
-        
-        # Membership Plans
-        f.write("##  Membership Plans\n\n")
-        
-        if data['membership']['plans']:
-            for plan_type, plans in data['membership']['plans'].items():
-                f.write(f"## {plan_type}\n\n")
+    
+    def _write_about_club(self, f, data: Dict[str, Any]):
+        """Write about the club section."""
+        if data['gym_description']['heading'] or data['gym_description']['content']:
+            f.write("## About the Club\n")
+            if data['gym_description']['heading']:
+                f.write(f"{data['gym_description']['heading']}\n")
+            for content in data['gym_description']['content']:
+                f.write(f"{content}\n")
+            f.write("\n")
+    
+    def _write_amenities(self, f, data: Dict[str, Any]):
+        """Write amenities section."""
+        if data['gym_description']['amenities']:
+            f.write("## Amenities\n")
+            for amenity in data['gym_description']['amenities']:
+                f.write(f"- {amenity}\n")
+            f.write("\n")
+    
+    def _write_membership_plans(self, f, data: Dict[str, Any]):
+        """Write membership plans section."""
+        if data['membership']['exists'] and data['membership']['commitments']:
+            f.write("## Membership Plans\n\n")
+            for commitment_type, plans in data['membership']['commitments'].items():
+                # Format commitment type for display
+                if commitment_type.lower() in ['12-month', '12 month', '12-month commitment']:
+                    display_commitment = "12-Month Commitment"
+                elif commitment_type.lower() in ['month-to-month', 'month to month', 'month-to-month commitment']:
+                    display_commitment = "Month-to-Month"
+                else:
+                    display_commitment = commitment_type
                 
+                f.write(f"## {display_commitment}\n\n")
                 for plan in plans:
-                    # Format membership tier name
-                    tier_name = plan['name'].replace(' MEMBERSHIP', '').title()
-                    
-                    # Determine commitment plan suffix based on plan_type
-                    if '12' in plan_type.lower() or 'commitment' in plan_type.lower():
-                        commitment_suffix = " (12 month commitment plan)"
-                    elif 'month' in plan_type.lower():
-                        commitment_suffix = " (Month-to-Month commitment plan)"
-                    else:
-                        commitment_suffix = ""
-                    
-                    f.write(f"### {tier_name} Membership{commitment_suffix}\n\n")
-                    
-                    # Parse additional details to separate different types of info
-                    enrollment_fee = ""
-                    annual_fee = ""
-                    promotional_text = ""
-                    expiration_date = ""
-                    
-                    # Extract expiration from promo first
-                    if plan['promo'] and 'expires' in plan['promo'].lower():
-                        exp_match = re.search(r'expires on (\d+/\d+/\d+)', plan['promo'], re.IGNORECASE)
-                        if exp_match:
-                            expiration_date = exp_match.group(1)
-                    
-                    # Parse additional details
-                    if 'additional_details' in plan and plan['additional_details']:
-                        for detail in plan['additional_details']:
-                            detail = detail.strip()
-                            if not detail:
-                                continue
-                                
-                            detail_lower = detail.lower()
-                            
-                            # Check for promotional text first (like "Get $4 Enrollment!")
-                            if any(keyword in detail_lower for keyword in ['get', 'special', 'bonus', 'free', 'weeks']):
-                                promotional_text = detail
-                            
-                            # Check for expiration in additional details if not found in promo
-                            elif 'expires' in detail_lower and not expiration_date:
-                                exp_match = re.search(r'expires on (\d+/\d+/\d+)', detail, re.IGNORECASE)
-                                if exp_match:
-                                    expiration_date = exp_match.group(1)
-                            
-                            # Check for enrollment fee (but not promotional text about enrollment)
-                            elif 'enrollment' in detail_lower and not any(promo_word in detail_lower for promo_word in ['get', 'special', 'bonus']):
-                                if '$' in detail:
-                                    # Extract the fee amount
-                                    fee_match = re.search(r'\$(\d+\.?\d*)', detail)
-                                    if fee_match:
-                                        enrollment_fee = f"${fee_match.group(1)} Enrollment"
-                                    else:
-                                        enrollment_fee = detail
-                                else:
-                                    enrollment_fee = detail
-                            
-                            # Check for annual fee
-                            elif 'annual' in detail_lower and 'fee' in detail_lower:
-                                if '$' in detail:
-                                    # Extract the fee amount
-                                    fee_match = re.search(r'\$(\d+\.?\d*)', detail)
-                                    if fee_match:
-                                        annual_fee = f"${fee_match.group(1)} Annual Fee"
-                                    else:
-                                        annual_fee = detail
-                                else:
-                                    annual_fee = detail
-                    
-                    # Format price line according to specified structure
-                    if plan['price']:
-                        price_line = f"* Price: {plan['price']}"
-                        if expiration_date:
-                            price_line += f" (expires on {expiration_date})"
-                        f.write(f"{price_line}\n")
-                    
-                    # Add enrollment fee if found
-                    if enrollment_fee:
-                        f.write(f"* {enrollment_fee}\n")
-                    
-                    # Add annual fee if found
-                    if annual_fee:
-                        f.write(f"* {annual_fee}\n")
-                    
-                    # Add promotional text if found
-                    if promotional_text:
-                        f.write(f"* {promotional_text}\n")
-                    
-                    # Add join button link
-                    if plan.get('join_url'):
-                        f.write(f"* [Join Now]({plan['join_url']})\n")
-                    
-                    f.write("\n")
-                    
-                    # Add amenities for this tier - map plan names to tier keys
-                    tier_key = None
-                    tier_name_lower = tier_name.lower()
-                    
-                    # Map different plan names to amenity tiers
-                    if any(keyword in tier_name_lower for keyword in ['basic']) and 'max' not in tier_name_lower:
-                        tier_key = 'Basic'
-                    elif any(keyword in tier_name_lower for keyword in ['premium']):
-                        tier_key = 'Premium'  
-                    elif any(keyword in tier_name_lower for keyword in ['max', 'chuze max']):
-                        tier_key = 'ChuzeMax'
-                    elif any(keyword in tier_name_lower for keyword in ['more']):
-                        tier_key = 'More'
-                    
-                    if data['membership']['amenities'] and tier_key and tier_key in data['membership']['amenities']:
-                        f.write(f"#### {tier_name} Membership Amenities{commitment_suffix}:\n\n")
-                        
-                        for amenity, status in data['membership']['amenities'][tier_key].items():
-                            # Format amenity name and description on a single line
-                            formatted_amenity = format_amenity_line(amenity)
-                            # Capitalize Yes/No for better formatting
-                            if status.lower() == 'yes':
-                                status = 'Yes'
-                            elif status.lower() == 'no':
-                                status = 'No'
-                            f.write(f"* {formatted_amenity}: {status}\n")
-                        f.write("\n")
+                    self._write_plan_details(f, plan, "")
+            
+            # Write disclaimer after membership plans
+            if data['membership'].get('disclaimer'):
+                f.write(f"**Note:** {data['membership']['disclaimer']}\n\n")
+    
+    def _write_plan_details(self, f, plan: Dict[str, Any], indent: str):
+        """Write individual plan details following the new format."""
+        if plan['heading']:
+            # Write plan heading with commitment type
+            commitment_type = plan.get('commitment_type', 'Default')
+            f.write(f"{indent}### {plan['heading']} ({commitment_type} commitment plan)\n\n")
+            
+            # Write pricing information
+            if plan['pricing']:
+                expire_text = f" ({plan['offer_expire']})" if plan.get('offer_expire') else ""
+                f.write(f"{indent}* Price: {plan['pricing']}{expire_text}\n")
+            
+            # Write sub-heading if available
+            if plan.get('sub_heading'):
+                f.write(f"{indent}* {plan['sub_heading']}\n")
+            
+            # Write enrollment fee
+            if plan['enrollment_fee']:
+                f.write(f"{indent}* {plan['enrollment_fee']}\n")
+            
+            # Write annual fee
+            if plan['annual_fee']:
+                f.write(f"{indent}* {plan['annual_fee']}\n")
+            
+            # Write enrollment description if available
+            if plan.get('enrollment_description'):
+                f.write(f"{indent}* {plan['enrollment_description']}\n")
+            
+            # Write join link
+            if plan['select_membership_url']:
+                f.write(f"{indent}* [Join Now]({plan['select_membership_url']})\n")
+            
+            # Write amenities section
+            if plan['amenities']['amenities_list']:
+                f.write(f"\n{indent}#### {plan['heading']} Amenities ({commitment_type} commitment plan):\n\n")
+                for amenity in plan['amenities']['amenities_list']:
+                    f.write(f"{indent}{amenity}\n")
+            
+            f.write("\n")
+    
+    def _write_manager_information(self, f, data: Dict[str, Any]):
+        """Write manager information section."""
+        if data['manager_section']['exists']:
+            f.write("## Manager Information\n")
+            if data['manager_section']['managers']:
+                for manager in data['manager_section']['managers']:
+                    if manager.get('name'):
+                        f.write(f"- **{manager['name']}**\n")
+                    if manager.get('title_and_about'):
+                        f.write(f"  - {manager['title_and_about']}\n")
+            else:
+                f.write("- No manager information available\n")
+            f.write("\n")
+    
+    def _write_three_day_pass(self, f, data: Dict[str, Any]):
+        """Write 3-day guest pass section."""
+        if data['three_day_pass']['exists']:
+            f.write("## 3-Day Guest Pass\n")
+            if data['three_day_pass']['heading']:
+                f.write(f"{data['three_day_pass']['heading']}\n\n")
+            if data['three_day_pass']['description']:
+                for desc in data['three_day_pass']['description']:
+                    f.write(f"{desc}\n\n")
+            if data['three_day_pass']['signup_url']:
+                f.write(f"[Sign Up for Free 3-Day Pass]({data['three_day_pass']['signup_url']})\n\n")
+
+
+class Fit19Scraper:
+    """Main scraper class that orchestrates the entire scraping process."""
+    
+    def __init__(self):
+        self.driver_manager = WebDriverManager()
+        self.driver = None
+        self.markdown_writer = MarkdownWriter()
+    
+    def scrape_all_locations(self):
+        """Main function to orchestrate the scraping process for multiple URLs."""
+        try:
+            self.driver = self.driver_manager.get_driver()
+            
+            for url in Fit19_scrapper.URLS_TO_SCRAPE:
+                try:
+                    self._scrape_single_location(url)
+                except Exception as e:
+                    print(f"Error processing {url}: {e}")
+                    continue
+           
+        except Exception as e:
+            print(f"Error initializing driver: {e}")
+        finally:
+            self.driver_manager.quit()
+    
+    def _scrape_single_location(self, url: str):
+        """Scrape a single location URL."""
+        self.driver.get(url)
+        location_name = Fit19_scrapper.extract_location_name(url)
         
-        # Add disclaimer and 7-day pass link
-        f.write("**Note**: *Clubs that have an IR studio do not offer yoga classes in our Group Fitness Studio. Amenities and membership plans may vary by club.*\n\n")
+        WebDriverWait(self.driver, 15).until(EC.presence_of_element_located((By.TAG_NAME, "body")))
+        self.driver_manager.wait_for_dynamic_content(location_name)
         
-        # Enhanced 7-day pass link display
-        if data['try_7_day_pass']['exists']:
-            f.write(f"[{data['try_7_day_pass']['text']}]({data['try_7_day_pass']['url']})\n\n")
+        # Initialize extractors
+        gym_extractor = GymInfoExtractor(self.driver)
+        vault_extractor = VaultExtractor(self.driver)
+        description_extractor = DescriptionExtractor(self.driver)
+        membership_extractor = MembershipExtractor(self.driver)
+        manager_extractor = ManagerExtractor(self.driver)
+        pass_extractor = PassExtractor(self.driver)
         
+        # Extract all data
+        data = {
+            'gym_info': gym_extractor.extract(),
+            'vault_section': vault_extractor.extract(),
+            'gym_description': description_extractor.extract(),
+            'membership': membership_extractor.extract(),
+            'manager_section': manager_extractor.extract(),
+            'three_day_pass': pass_extractor.extract()
+        }
         
-        # Desk-only content section (if exists)
-        if data['desk_only_content']['exists']:
-            f.write("##  Additional Information\n\n")
-            
-            for heading in data['desk_only_content']['headings'] or []:
-                if heading:
-                    f.write(f"### {clean_text(heading)}\n")
-            
-            for content in data['desk_only_content']['content'] or []:
-                if content:
-                    f.write(f"{clean_text(content)}\n\n")
-            
-            for paragraph in data['desk_only_content']['paragraphs'] or []:
-                if paragraph:
-                    f.write(f"{clean_text(paragraph)}\n\n")
+        # Validate and re-extract if needed
+        if not DataValidator.validate_extracted_data(data, location_name):
+            self.driver.refresh()
+            time.sleep(5)
+            WebDriverWait(self.driver, 20).until(EC.presence_of_element_located((By.TAG_NAME, "body")))
+            self.driver_manager.wait_for_dynamic_content(location_name)
+            membership_extractor = MembershipExtractor(self.driver)
+            data['membership'] = membership_extractor.extract()
         
-        # More About Section
-        if data['more_about']['exists']:
-            f.write(f"##  More About {gym_name}\n\n")
-            
-            # Combine all headings and content
-            all_headings = (data['more_about']['headings1'] or []) + (data['more_about']['headings2'] or [])
-            all_content = data['more_about']['content'] or []
-            
-            # Interleave headings and content
-            for i, heading in enumerate(all_headings):
-                if heading:
-                    f.write(f"### {clean_text(heading)}\n")
-                    # Try to find corresponding content
-                    if i < len(all_content) and all_content[i]:
-                        f.write(f"{clean_text(all_content[i])}\n\n")
-                    else:
-                        f.write("\n")
-            
-            # Add remaining content without headings
-            remaining_content = all_content[len(all_headings):]
-            for content in remaining_content:
-                if content:
-                    f.write(f"{clean_text(content)}\n\n")
-        
-        # Additional content sections (if exists)
-        if data['below_content']['exists']:
-            # Track unique content to avoid duplicates
-            unique_below_content = []
-            below_headings = data['below_content']['headings'] or []
-            new_content_found = False
-            
-            for content in data['below_content']['content'] or []:
-                if content:
-                    cleaned = clean_text(content)
-                    # Check if this content is significantly different from what we've already written
-                    if len(cleaned) > 30:
-                        is_duplicate = False
-                        for existing in (data['more_about']['content'] or []):
-                            if existing and abs(len(cleaned) - len(clean_text(existing))) < 20:
-                                # Likely duplicate content
-                                is_duplicate = True
-                                break
-                        if not is_duplicate:
-                            unique_below_content.append(cleaned)
-                            new_content_found = True
-            
-            if new_content_found and unique_below_content:
-                f.write("##  Additional Information\n\n")
-                
-                for i, heading in enumerate(below_headings):
-                    if heading and i < len(unique_below_content):
-                        f.write(f"### {clean_text(heading)}\n")
-                        f.write(f"{unique_below_content[i]}\n\n")
-                
-                # Add remaining content without specific headings
-                remaining_content = unique_below_content[len(below_headings):]
-                for content in remaining_content:
-                    f.write(f"{content}\n\n")
-        
-        # Statistics (if animated numbers exist)
-        if data['animated_numbers']['exists']:
-            f.write("##  Statistics\n\n")
-            
-            if data['animated_numbers']['side_heading']:
-                f.write(f"### {data['animated_numbers']['side_heading']}\n")
-            
-            if data['animated_numbers']['heading']:
-                f.write(f"**{data['animated_numbers']['heading']}**\n\n")
-            
-            for content in data['animated_numbers']['content'] or []:
-                f.write(f"{content}\n\n")
-            
-            if data['animated_numbers']['stats']:
-                f.write("#### Key Statistics\n")
-                stats = data['animated_numbers']['stats']
-                descriptions = data['animated_numbers']['stats_descriptions'] or []
-                
-                for i, stat in enumerate(stats):
-                    desc = descriptions[i] if i < len(descriptions) else ""
-                    f.write(f"- **{stat}** {desc}\n")
-                f.write("\n")
-            
-        
-        # Virtual Tour (if exists)
-        if data['virtual_tour']['exists']:
-            f.write("##  Virtual Tour & Gallery\n\n")
-            
-            if data['virtual_tour']['heading']:
-                f.write(f"### {data['virtual_tour']['heading']}\n")
-            
-            for content in data['virtual_tour']['content'] or []:
-                f.write(f"{content}\n\n")
-            
-            f.write("#### Available Options\n")
-            if data['virtual_tour']['tour_button']:
-                f.write(f"- **Virtual Tour**: {data['virtual_tour']['tour_button']}\n")
-            if data['virtual_tour']['gallery_button']:
-                f.write(f"- **Image Gallery**: {data['virtual_tour']['gallery_button']}\n")
-            f.write("\n---\n\n")
-        
-        # Kids Club (if exists)
-        if data['kids_club']['exists']:
-            f.write("##  Kids Club\n\n")
-            
-            if data['kids_club']['heading']:
-                f.write(f"### {data['kids_club']['heading']}\n")
-            
-            if data['kids_club']['tagline']:
-                f.write(f"**{data['kids_club']['tagline']}**\n\n")
-            
-            for content in data['kids_club']['content'] or []:
-                f.write(f"{content}\n\n")
-        
-        # FAQs (if exists)
-        if data['faqs']['exists']:
-            f.write("##  Frequently Asked Questions\n\n")
-            
-            if data['faqs']['heading']:
-                f.write(f"### {data['faqs']['heading']}\n\n")
-            
-            questions = data['faqs']['questions'] or []
-            answers = data['faqs']['answers'] or []
-            
-            # Track processed questions to avoid duplicates
-            processed_questions = set()
-            
-            for i, question in enumerate(questions):
-                if question:
-                    clean_question = clean_text(question)
-                    # Skip if we've already processed this question or a very similar one
-                    if clean_question and clean_question not in processed_questions:
-                        # Check for very similar questions (simple similarity check)
-                        is_duplicate = False
-                        for existing_q in processed_questions:
-                            if abs(len(clean_question) - len(existing_q)) < 10:
-                                # Basic similarity check
-                                common_words = set(clean_question.lower().split()) & set(existing_q.lower().split())
-                                if len(common_words) > len(clean_question.split()) * 0.7:  # 70% word overlap
-                                    is_duplicate = True
-                                    break
-                        
-                        if not is_duplicate:
-                            # Format question as heading (### style)
-                            f.write(f"### {clean_question}\n\n")
-                            # Format answer as regular paragraph
-                            answer = answers[i] if i < len(answers) else "Answer not available"
-                            clean_answer = clean_text(answer) if answer else "Answer not available"
-                            f.write(f"{clean_answer}\n\n")
-                            processed_questions.add(clean_question)
-        
-        # Add static Join Now link at the end of every file
-        f.write("## Join Now\n\n")
-        f.write("[Join Now](https://chuzefitness.com/membership/join-now/)!\n\n")
-        f.write("---\n")
+        # Write to markdown
+        self.markdown_writer.write_markdown(data, url)
+
 
 def main():
-    """Main function to orchestrate the scraping process for multiple URLs."""
-    driver = None
-    
-    try:
-        # Create output directory with current date
-        current_date = datetime.now().strftime("%d-%m-%y")
-        output_dir = f"chuze_fitness_location_{current_date}"
-        
-        # Create directory if it doesn't exist
-        if not os.path.exists(output_dir):
-            os.makedirs(output_dir)
-            print(f"Created output directory: {output_dir}")
-        
-        # Initialize driver once for all URLs
-        driver = get_driver()
-        
-        for i, url in enumerate(URLS_TO_SCRAPE, 1):
-            print(f"\n{'='*60}")
-            print(f"SCRAPING LOCATION {i}/{len(URLS_TO_SCRAPE)}")
-            
-            try:
-                driver.get(url)
-                
-                # Wait for page to load
-                WebDriverWait(driver, 15).until(
-                    EC.presence_of_element_located((By.TAG_NAME, "body"))
-                )
-                time.sleep(5)
-                
-                # Extract all sections using exact XPaths
-                data = {
-                    'gym_info': scrape_gym_info(driver),
-                    'membership': scrape_membership_plans(driver),
-                    'animated_numbers': scrape_animated_numbers(driver),
-                    'virtual_tour': scrape_virtual_tour(driver),
-                    'kids_club': scrape_kids_club(driver),
-                    'more_about': scrape_more_about(driver),
-                    'desk_only_content': scrape_desk_only_content(driver),
-                    'try_7_day_pass': scrape_try_7_day_pass(driver),
-                    'below_content': scrape_below_content(driver),
-                    'faqs': scrape_faqs(driver),
-                }
-                
-                # Write to markdown
-                write_markdown(data, url, output_dir)
-                
-                print(f"[SUCCESS] Scraping completed for location {i}")
-            except Exception as e:
-                print(f"[ERROR] Error scraping {url}: {e}")
-                continue
-        
-        print(f"Successfully processed {len(URLS_TO_SCRAPE)} locations")
-    except Exception as e:
-        print(f"Error during scraping: {e}")
-        traceback.print_exc()
-    finally:
-        if driver:
-            driver.quit()
+    """Main entry point for the scraper."""
+    scraper = Fit19Scraper()
+    scraper.scrape_all_locations()
+
 
 if __name__ == "__main__":
     main()

@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """
-Chuze Fitness Location Scraper Workflow Manager
+Fit19 Location Scraper Workflow Manager
 
-This script orchestrates the complete workflow for managing daily scraper cron jobs:
+This script orchestrates the complete workflow for managing custom scraper cron jobs:
 1. Run the scraper script to scrape all locations pages
 2. Organize scraped files into dated folders
-3. Delete outdated files from vector store (from yesterday's run)
+3. Delete outdated files from vector store
 4. Ingest new data into vector store
 5. Clean up location folders older than 14 days (retention policy)
 6. Maintain detailed logs and CSV files
-
-Designed for daily execution - deletes previous day's files and ingests fresh data.
-
 """
 
 import os
@@ -32,7 +29,7 @@ from logger import setup_logger
 
 
 class WorkflowManager:
-    """Manages the complete Chuze Fitness location scraping and vector store workflow."""
+    """Manages the complete Fit19 location scraping and vector store workflow."""
     
     def __init__(self):
         """Initialize the workflow manager with configuration."""
@@ -56,7 +53,7 @@ class WorkflowManager:
         
         # Get current date for folder naming
         self.current_date = datetime.now().strftime("%d-%m-%y")
-        self.folder_name = f"chuze_fitness_location_{self.current_date}"
+        self.folder_name = f"fit19_location_{self.current_date}"
         
         # Directories
         self.base_dir = Path.cwd()
@@ -176,39 +173,39 @@ class WorkflowManager:
             return False
     
     def step_3_delete_outdated_files(self) -> bool:
-
+        
         self.logger.info("=" * 50)
-        self.logger.info("STEP 3: Deleting outdated location files from vector store")
+        self.logger.info("STEP 3: Deleting outdated files from vector store")
         self.logger.info("=" * 50)
         
         try:
-            # Find yesterday's CSV file (1 day ago for daily execution)
-            yesterday_date = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
-            csv_pattern = f"file_ids_{yesterday_date}_*.csv"
+            # Find previous day's CSV file
+            previous_day_date = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+            csv_pattern = f"file_ids_{previous_day_date}_*.csv"
             csv_files = list(self.csv_dir.glob(csv_pattern))
             
             if not csv_files:
-                self.logger.warning(f"No CSV files found for yesterday ({yesterday_date})")
+                self.logger.warning(f"No CSV files found for last week ({previous_day_date})")
                 return True  # Not an error, just no files to delete
             
-            # Use the most recent CSV file from yesterday
+            # Use the most recent CSV file from previous day
             latest_csv = max(csv_files, key=lambda x: x.stat().st_mtime)
             self.logger.info(f"Using CSV file: {latest_csv}")
             
-            # Extract location file IDs from CSV (only gym location files)
-            location_file_ids = self._extract_location_file_ids_from_csv(latest_csv)
+            # Extract file IDs from CSV
+            file_ids = self._extract_file_ids_from_csv(latest_csv)
             
-            if not location_file_ids:
-                self.logger.warning("No location file IDs found in CSV file")
+            if not file_ids:
+                self.logger.warning("No file IDs found in CSV file")
                 return True
             
-            self.logger.info(f"Found {len(location_file_ids)} location file IDs to delete")
+            self.logger.info(f"Found {len(file_ids)} file IDs to delete")
             
             # Delete files from vector store
             deleted_count = 0
             failed_count = 0
             
-            for filename, file_id in location_file_ids:
+            for file_id in file_ids:
                 try:
                     response = self.client.vector_stores.files.delete(
                         vector_store_id=self.vector_store_id,
@@ -217,14 +214,14 @@ class WorkflowManager:
                     
                     if response.deleted:
                         deleted_count += 1
-                        self.logger.info(f"Successfully deleted: {filename} (ID: {file_id})")
+                        self.logger.debug(f"Successfully deleted file: {file_id}")
                     else:
                         failed_count += 1
-                        self.logger.warning(f"Failed to delete: {filename} (ID: {file_id})")
+                        self.logger.warning(f"Failed to delete file: {file_id}")
                         
                 except Exception as e:
                     failed_count += 1
-                    self.logger.error(f"Error deleting {filename} ({file_id}): {str(e)}")
+                    self.logger.error(f"Error deleting file {file_id}: {str(e)}")
             
             self.logger.info(f"Deletion summary: {deleted_count} deleted, {failed_count} failed")
             return failed_count == 0
@@ -234,7 +231,7 @@ class WorkflowManager:
             return False
     
     def _extract_file_ids_from_csv(self, csv_file: Path) -> List[str]:
-
+       
         file_ids = []
         
         try:
@@ -251,49 +248,6 @@ class WorkflowManager:
                         file_ids.append(file_id)
             
             return file_ids
-            
-        except Exception as e:
-            self.logger.error(f"Error reading CSV file: {str(e)}")
-            return []
-    
-    def _extract_location_file_ids_from_csv(self, csv_file: Path) -> List[tuple]:
-
-        location_file_ids = []
-        
-        try:
-            with open(csv_file, 'r', newline='', encoding='utf-8') as file:
-                reader = csv.DictReader(file)
-                
-                required_columns = ['OriginalFileName', 'FileID']
-                missing_columns = [col for col in required_columns if col not in reader.fieldnames]
-                if missing_columns:
-                    self.logger.error(f"CSV file missing required columns: {missing_columns}")
-                    return []
-                
-                for row in reader:
-                    filename = row['OriginalFileName'].strip()
-                    file_id = row['FileID'].strip()
-                    
-                    # Only include gym location files with the specific pattern
-                    if filename and file_id:
-
-                        is_old_location_file = (
-                            filename.startswith('chuze_fitness_') and 
-                            filename.endswith('.md') and
-                            not filename.startswith('chuzefitness.com_')  # Exclude general site pages
-                        )
-                        
-                        is_new_location_file = (
-                            filename.startswith('location_chuze_fitness_') and filename.endswith('_cleaned.md')
-                        )
-                        
-                        if is_old_location_file or is_new_location_file:
-                            location_file_ids.append((filename, file_id))
-                            self.logger.debug(f"Found location file: {filename}")
-                        else:
-                            self.logger.debug(f"Skipping non-location file: {filename}")
-            
-            return location_file_ids
             
         except Exception as e:
             self.logger.error(f"Error reading CSV file: {str(e)}")
@@ -395,7 +349,7 @@ class WorkflowManager:
             return False
     
     def step_6_final_cleanup_and_logging(self) -> None:
- 
+
         self.logger.info("=" * 50)
         self.logger.info("STEP 6: Final cleanup and logging")
         self.logger.info("=" * 50)
@@ -410,7 +364,7 @@ class WorkflowManager:
         self._cleanup_old_logs()
     
     def _cleanup_old_logs(self) -> None:
-        """Clean up log files older than 7 days (keeping 1 week for daily operations)."""
+       
         try:
             cutoff_date = datetime.now() - timedelta(days=7)
             log_files = list(self.logs_dir.glob("*.log"))
@@ -433,8 +387,8 @@ class WorkflowManager:
             cutoff_date = datetime.now() - timedelta(days=days)
             location_folders = []
             
-            # Pattern to match chuze_fitness_location_* folders
-            pattern = "chuze_fitness_location_*"
+            # Pattern to match fit19_location_* folders
+            pattern = "fit19_location_*"
             
             for folder_path in self.base_dir.glob(pattern):
                 if folder_path.is_dir():
@@ -498,7 +452,7 @@ class WorkflowManager:
     
     def run_workflow(self) -> bool:
 
-        self.logger.info("Starting Chuze Fitness Location Scraper Workflow")
+        self.logger.info("Starting Fit19 Location Scraper Workflow")
         self.logger.info(f"Workflow started at: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         
         steps = [
